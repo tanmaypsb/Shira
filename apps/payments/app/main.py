@@ -5,6 +5,8 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import DateTime, Float, String, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from prometheus_fastapi_instrumentator import Instrumentator
+
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./payments.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
@@ -36,6 +38,7 @@ class Payment(BaseModel):
     created_at: datetime
 
 app = FastAPI(title="Shira Payments Service", version="0.1.0")
+Instrumentator().instrument(app).expose(app)
 
 @app.on_event("startup")
 def startup():

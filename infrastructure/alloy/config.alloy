@@ -1,0 +1,23 @@
+
+logging {
+  level = "info"
+}
+
+discovery.docker "shira" {
+  host = "unix:///var/run/docker.sock"
+}
+
+loki.source.docker "shira" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.docker.shira.targets
+  forward_to = [loki.write.shira.receiver]
+  labels = {
+    project = "shira",
+  }
+}
+
+loki.write "shira" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

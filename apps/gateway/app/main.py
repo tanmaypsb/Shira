@@ -2,11 +2,41 @@ import os
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from prometheus_fastapi_instrumentator import Instrumentator
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 
 ORDERS_URL = os.getenv("ORDERS_URL", "http://127.0.0.1:8001")
 PAYMENTS_URL = os.getenv("PAYMENTS_URL", "http://127.0.0.1:8002")
 INVENTORY_URL = os.getenv("INVENTORY_URL", "http://127.0.0.1:8003")
+resource = Resource.create({
+    "service.name": "gateway",
+})
+
+tracer_provider = TracerProvider(resource=resource)
+
+otlp_exporter = OTLPSpanExporter(
+    endpoint=os.getenv(
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+        "http://tempo:4318/v1/traces",
+    )
+)
+
+tracer_provider.add_span_processor(
+    BatchSpanProcessor(otlp_exporter)
+)
+
+trace.set_tracer_provider(tracer_provider)
+
 app = FastAPI(title="Shira API Gateway", version="0.1.0")
+Instrumentator().instrument(app).expose(app)
+FastAPIInstrumentor.instrument_app(app)
+HTTPXClientInstrumentor().instrument()
 
 @app.get("/health")
 def health_check():
