@@ -10,3 +10,7 @@ dist/
 build/
 *.egg-info/
 .DS_Store
+
+# Local backups and generated fault-injection experiment data
+*.bak
+fault-injector/data/*.jsonl

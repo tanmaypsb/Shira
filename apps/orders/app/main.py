@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import DateTime, Float, Integer, String, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from prometheus_fastapi_instrumentator import Instrumentator
+from fastapi import Request
+from app.fault_control import FaultSettings, fault_controller
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./orders.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
@@ -40,6 +42,95 @@ class Order(BaseModel):
 
 app = FastAPI(title="Shira Orders Service", version="0.2.0")
 Instrumentator().instrument(app).expose(app)
+
+@app.middleware("http")
+async def fault_injection_middleware(request: Request, call_next):
+    # Keep health checks, metrics, and control endpoints available.
+    if (
+        request.url.path in {"/health", "/metrics"}
+        or request.url.path.startswith("/__faults")
+    ):
+        return await call_next(request)
+
+    from fastapi.responses import JSONResponse
+
+    settings = await fault_controller.get()
+
+    if settings is not None:
+        # A slow-database fault delays only requests that use the database.
+        database_paths = (
+            request.url.path.startswith("/orders")
+        )
+        if settings.fault_type == "slow_database" and not database_paths:
+            return await call_next(request)
+
+        outcome = await fault_controller.evaluate_request()
+
+        if outcome is not None:
+            return JSONResponse(
+                status_code=outcome["status_code"],
+                content=outcome["body"],
+                headers=outcome.get("headers"),
+            )
+
+    return await call_next(request)
+
+
+@app.post("/__faults")
+async def enable_fault(payload: dict):
+    fault_id = payload.get("fault_id")
+    fault_type = payload.get("fault_type")
+
+    if not isinstance(fault_id, str) or not fault_id.strip():
+        raise HTTPException(status_code=422, detail="fault_id is required")
+
+    if not isinstance(fault_type, str):
+        raise HTTPException(status_code=422, detail="fault_type is required")
+
+    try:
+        settings = FaultSettings(
+            fault_id=fault_id,
+            fault_type=fault_type,
+            delay_ms=payload.get("delay_ms", 500),
+            timeout_ms=payload.get("timeout_ms", 1000),
+            failure_probability=payload.get("failure_probability", 0.5),
+            status_code=payload.get("status_code", 500),
+            retry_after_seconds=payload.get("retry_after_seconds", 1),
+            target_component=payload.get("target_component"),
+        )
+        settings = await fault_controller.enable(settings)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return {
+        "status": "enabled",
+        "fault_id": settings.fault_id,
+        "fault_type": settings.fault_type,
+    }
+
+
+@app.delete("/__faults")
+async def disable_fault():
+    previous = await fault_controller.disable()
+    return {
+        "status": "disabled",
+        "previous_fault_id": previous.fault_id if previous else None,
+    }
+
+
+@app.get("/__faults")
+async def get_fault():
+    settings = await fault_controller.get()
+    if settings is None:
+        return {"status": "disabled"}
+
+    return {
+        "status": "enabled",
+        "fault_id": settings.fault_id,
+        "fault_type": settings.fault_type,
+        "delay_ms": settings.delay_ms,
+    }
+
 
 @app.on_event("startup")
 def startup():
