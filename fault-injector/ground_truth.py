@@ -3,11 +3,11 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+import json
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-import json
 
 from faults import FaultConfig, FaultType
 
@@ -65,16 +65,29 @@ class GroundTruthRecorder:
 
     def __init__(
         self,
-        output_path: str | Path = "data/ground_truth.jsonl",
+        output_path: str | Path | None = None,
     ) -> None:
+        if output_path is None:
+            output_path = (
+                Path(__file__).resolve().parent
+                / "data"
+                / "ground_truth.jsonl"
+            )
+
         self.output_path = Path(output_path)
         self._records: dict[str, GroundTruthRecord] = {}
 
-    def start(self, fault_id: str, config: FaultConfig) -> GroundTruthRecord:
+    def start(
+        self,
+        fault_id: str,
+        config: FaultConfig,
+    ) -> GroundTruthRecord:
         """Record the start of a fault experiment."""
 
         if fault_id in self._records:
-            raise ValueError(f"Ground-truth record already exists: {fault_id}")
+            raise ValueError(
+                f"Ground-truth record already exists: {fault_id}"
+            )
 
         record = GroundTruthRecord(
             fault_id=fault_id,
@@ -90,28 +103,44 @@ class GroundTruthRecorder:
                 "enabled": config.enabled,
                 "metadata": dict(config.metadata),
             },
-            expected_symptoms=EXPECTED_SYMPTOMS[config.fault_type].copy(),
+            expected_symptoms=EXPECTED_SYMPTOMS[
+                config.fault_type
+            ].copy(),
             activated_at=datetime.now(timezone.utc).isoformat(),
         )
+
         self._records[fault_id] = record
         self._write(record)
+
         return record
 
-    def stop(self, fault_id: str, notes: str | None = None) -> GroundTruthRecord:
+    def stop(
+        self,
+        fault_id: str,
+        notes: str | None = None,
+    ) -> GroundTruthRecord:
         """Mark a fault experiment as stopped."""
 
         try:
             record = self._records[fault_id]
         except KeyError as exc:
-            raise KeyError(f"No ground-truth record found: {fault_id}") from exc
+            raise KeyError(
+                f"No ground-truth record found: {fault_id}"
+            ) from exc
 
         if record.status != "active":
-            raise ValueError(f"Record {fault_id} is already stopped")
+            raise ValueError(
+                f"Record {fault_id} is already stopped"
+            )
 
-        record.deactivated_at = datetime.now(timezone.utc).isoformat()
+        record.deactivated_at = datetime.now(
+            timezone.utc
+        ).isoformat()
         record.status = "completed"
         record.notes = notes
+
         self._write(record)
+
         return record
 
     def get(self, fault_id: str) -> GroundTruthRecord:
@@ -120,11 +149,22 @@ class GroundTruthRecorder:
         try:
             return self._records[fault_id]
         except KeyError as exc:
-            raise KeyError(f"No ground-truth record found: {fault_id}") from exc
+            raise KeyError(
+                f"No ground-truth record found: {fault_id}"
+            ) from exc
 
     def _write(self, record: GroundTruthRecord) -> None:
         """Append a snapshot to the JSON Lines file."""
 
-        self.output_path.parent.mkdir(parents=True, exist_ok=True)
-        with self.output_path.open("a", encoding="utf-8") as file:
-            file.write(json.dumps(asdict(record), sort_keys=True) + "\n")
+        self.output_path.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        with self.output_path.open(
+            "a",
+            encoding="utf-8",
+        ) as file:
+            file.write(
+                json.dumps(asdict(record), sort_keys=True) + "\n"
+            )

@@ -7,9 +7,18 @@ discovery.docker "shira" {
   host = "unix:///var/run/docker.sock"
 }
 
+discovery.relabel "shira" {
+  targets = discovery.docker.shira.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
 loki.source.docker "shira" {
   host       = "unix:///var/run/docker.sock"
-  targets    = discovery.docker.shira.targets
+  targets    = discovery.relabel.shira.output
   forward_to = [loki.write.shira.receiver]
   labels = {
     project = "shira",

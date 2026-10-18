@@ -1,0 +1,101 @@
+
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Shira Benchmark Experiment",
+  "description": "A single fault-injection experiment and its observed detection evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "experiment_id",
+    "fault_id",
+    "fault_type",
+    "target_service",
+    "start_time",
+    "end_time",
+    "expected_symptoms",
+    "observed_symptoms",
+    "detection"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "experiment_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fault_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fault_type": {
+      "enum": [
+        "latency",
+        "http_500",
+        "dependency_timeout",
+        "service_unavailable",
+        "slow_database",
+        "database_connection_failure",
+        "rate_limit",
+        "intermittent_failure"
+      ]
+    },
+    "target_service": {
+      "type": "string",
+      "minLength": 1
+    },
+    "start_time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "end_time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expected_symptoms": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "observed_symptoms": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "detection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "detected_at",
+        "detector"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "detected",
+            "not_detected",
+            "not_evaluated"
+          ]
+        },
+        "detected_at": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        },
+        "detector": {
+          "type": "string",
+          "minLength": 1
+        },
+        "time_to_detect_seconds": {
+          "type": ["number", "null"],
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
