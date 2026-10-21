@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0",
+  "fault_types": {
+    "latency": {
+      "injected_behavior": "Adds a configured delay to affected requests.",
+      "root_cause_hypothesis": "Injected processing delay increases request duration.",
+      "expected_symptoms": [
+        "increased_request_duration"
+      ],
+      "correct_fix": "Disable the injected delay. If latency remains elevated, investigate the actual source of excess processing time."
+    },
+    "http_500": {
+      "injected_behavior": "Forces affected requests to return HTTP 500.",
+      "root_cause_hypothesis": "The fault injector forces requests to return HTTP 500 responses.",
+      "expected_symptoms": [
+        "increased_http_500_count",
+        "increased_request_errors"
+      ],
+      "correct_fix": "Disable the injected failure and investigate the application error path before restoring normal traffic."
+    },
+    "dependency_timeout": {
+      "injected_behavior": "Simulates a dependency timeout by returning HTTP 504; the current Orders implementation does not wait for timeout_ms.",
+      "root_cause_hypothesis": "An injected timeout disrupts a dependency call.",
+      "expected_symptoms": [
+        "dependency_timeout",
+        "increased_request_errors"
+      ],
+      "correct_fix": "Disable the injected timeout, then verify dependency health and review bounded timeouts and appropriate retry policies."
+    },
+    "service_unavailable": {
+      "injected_behavior": "Forces affected requests to return HTTP 503.",
+      "root_cause_hypothesis": "The fault injector makes the target service unavailable.",
+      "expected_symptoms": [
+        "increased_http_503_count",
+        "service_unavailable"
+      ],
+      "correct_fix": "Disable the injected failure and verify service health and dependency readiness."
+    },
+    "slow_database": {
+      "injected_behavior": "Adds a delay before database work; it does not slow PostgreSQL itself or measure database-side latency.",
+      "root_cause_hypothesis": "An injected database delay increases database operation latency.",
+      "expected_symptoms": [
+        "increased_request_duration"
+      ],
+      "correct_fix": "Disable the injected delay. If latency persists, inspect query performance, database load, and connection-pool behavior."
+    },
+    "database_connection_failure": {
+      "injected_behavior": "Simulates a database connection failure by returning HTTP 503; it does not disconnect from PostgreSQL.",
+      "root_cause_hypothesis": "The injected fault prevents successful database connections.",
+      "expected_symptoms": [
+        "database_operation_errors",
+        "increased_request_errors"
+      ],
+      "correct_fix": "Disable the injected failure. If real connection errors persist, verify database availability, connection settings, and pool health."
+    },
+    "rate_limit": {
+      "injected_behavior": "Forces affected requests to return HTTP 429 with a Retry-After header.",
+      "root_cause_hypothesis": "The fault injector forces rate-limit responses.",
+      "expected_symptoms": [
+        "increased_http_429_count"
+      ],
+      "correct_fix": "Disable the injected rate limit and verify rate-limit configuration and client retry behavior."
+    },
+    "intermittent_failure": {
+      "injected_behavior": "Returns a configured error probabilistically, according to the configured failure probability.",
+      "root_cause_hypothesis": "The fault injector causes requests to fail intermittently.",
+      "expected_symptoms": [
+        "intermittent_request_errors"
+      ],
+      "correct_fix": "Disable the injected failure and investigate transient errors if they continue outside the experiment."
+    }
+  }
+}
