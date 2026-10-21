@@ -3,7 +3,7 @@ import json
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid5
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -42,8 +42,12 @@ def load_ground_truth(path: Path) -> list[dict]:
     return records
 
 
-def build_experiments(records: list[dict]) -> list[dict]:
+def build_experiments(
+    records: list[dict],
+    existing_ids: dict[str, str] | None = None,
+) -> list[dict]:
     grouped = defaultdict(dict)
+    existing_ids = existing_ids or {}
 
     for record in records:
         fault_id = record.get("fault_id")
@@ -98,7 +102,10 @@ def build_experiments(records: list[dict]) -> list[dict]:
         experiments.append(
             {
                 "schema_version": "1.0",
-                "experiment_id": str(uuid4()),
+                "experiment_id": existing_ids.get(
+                    fault_id,
+                    str(uuid5(NAMESPACE_URL, f"shira-experiment:{fault_id}")),
+                ),
                 "fault_id": fault_id,
                 "fault_type": completed["fault_type"],
                 "target_service": completed["target_service"],
@@ -120,7 +127,31 @@ def build_experiments(records: list[dict]) -> list[dict]:
 
 def main() -> None:
     records = load_ground_truth(GROUND_TRUTH_PATH)
-    experiments = build_experiments(records)
+    existing_records = {}
+    if OUTPUT_PATH.exists():
+        for record in load_ground_truth(OUTPUT_PATH):
+            fault_id = record.get("fault_id")
+            if fault_id:
+                existing_records[fault_id] = record
+
+    existing_ids = {
+        fault_id: record["experiment_id"]
+        for fault_id, record in existing_records.items()
+        if record.get("experiment_id")
+    }
+
+    experiments = build_experiments(records, existing_ids)
+
+    # Preserve prior evaluation results when rebuilding known experiments.
+    for experiment in experiments:
+        previous = existing_records.get(experiment["fault_id"])
+        if previous:
+            experiment["observed_symptoms"] = previous.get(
+                "observed_symptoms", []
+            )
+            experiment["detection"] = previous.get(
+                "detection", experiment["detection"]
+            )
 
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
 

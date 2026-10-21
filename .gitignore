@@ -14,3 +14,6 @@ build/
 # Local backups and generated fault-injection experiment data
 *.bak
 fault-injector/data/*.jsonl
+
+# Generated Docker discovery metadata
+/value.json

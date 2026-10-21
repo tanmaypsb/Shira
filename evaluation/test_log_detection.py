@@ -4,6 +4,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from log_detector import detect_log_anomalies, query_loki
+from detection_recorder import record_detection
 
 FAULT_API = "http://localhost:8090"
 ORDERS_URL = "http://localhost:8001"
@@ -128,6 +129,22 @@ def main():
         assert result.get("status") == "anomaly", result
         print("      PASS: detector identified a new HTTP 5xx log.")
         print(f"      Matched log: {match.get('message', '')}")
+
+        event = record_detection(
+            detector="log",
+            service=SERVICE,
+            status="anomaly",
+            fault_id=fault_id,
+            evidence={
+                "pattern": "http_5xx",
+                "patterns": match.get("patterns", []),
+                "log_timestamp_ns": match.get("timestamp_ns"),
+                "message": match.get("message", ""),
+                "entries_scanned": result.get("entries_scanned"),
+                "match_count": result.get("match_count"),
+            },
+        )
+        print(f"      Detection event recorded at: {event['observed_at']}")
         passed = True
 
     except (AssertionError, RuntimeError, URLError, TimeoutError, ValueError) as exc:

@@ -4,6 +4,7 @@ import urllib.error
 import urllib.request
 
 from metric_detector import detect_latency
+from detection_recorder import record_detection
 
 
 INJECTOR_URL = "http://localhost:8090"
@@ -105,6 +106,19 @@ def main():
             )
         print("PASS: injected latency detected")
 
+        event = record_detection(
+            detector="metric",
+            service="orders",
+            status="anomaly",
+            fault_id=fault_id,
+            evidence={
+                "window": WINDOW,
+                "threshold_seconds": THRESHOLD_SECONDS,
+                "result": anomaly,
+            },
+        )
+        print(f"Recorded metric detection at: {event['observed_at']}")
+
     finally:
         if fault_id is not None:
             request_json(
@@ -127,6 +141,19 @@ def main():
         )
 
     print("PASS: recovery")
+
+    event = record_detection(
+        detector="metric",
+        service="orders",
+        status="normal",
+        evidence={
+            "window": WINDOW,
+            "threshold_seconds": THRESHOLD_SECONDS,
+            "result": recovery,
+            "phase": "recovery",
+        },
+    )
+    print(f"Recorded recovery observation at: {event['observed_at']}")
     print("ALL DETECTION TESTS PASSED")
 
 
