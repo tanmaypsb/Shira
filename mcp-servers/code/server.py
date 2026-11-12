@@ -1,3 +1,4 @@
+
 import logging
 import os
 from dataclasses import dataclass
@@ -20,6 +21,49 @@ REPOSITORY_ROOT = Path(
 ).resolve()
 
 SERVICES = {"gateway", "orders", "payments", "inventory"}
+
+# Supported programming languages, source files, and code-related formats.
+# Files outside this allowlist cannot be read or searched.
+SOURCE_EXTENSIONS = {
+    # Python
+    ".py", ".pyi",
+
+    # JavaScript / TypeScript
+    ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx",
+
+    # C / C++ / C#
+    ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".cs",
+
+    # JVM languages
+    ".java", ".kt", ".kts", ".scala", ".sc", ".groovy", ".gvy",
+
+    # Systems programming
+    ".go", ".rs", ".swift", ".zig", ".d", ".nim", ".cr",
+
+    # Scripting languages
+    ".php", ".rb", ".rake", ".lua", ".pl", ".pm",
+    ".sh", ".bash", ".zsh", ".fish", ".ps1", ".psm1",
+
+    # Functional languages
+    ".hs", ".lhs", ".ml", ".mli",
+    ".clj", ".cljs", ".cljc",
+    ".ex", ".exs", ".erl", ".hrl", ".elm",
+    ".f", ".f90", ".f95",
+
+    # Other languages
+    ".dart", ".r", ".jl", ".m", ".mm",
+    ".pas", ".pp", ".cob", ".cbl", ".asm", ".s",
+
+    # Web technologies
+    ".html", ".htm", ".css", ".scss", ".sass",
+    ".less", ".vue", ".svelte",
+
+    # Query, schema, and infrastructure code
+    ".sql", ".graphql", ".gql", ".proto", ".sol", ".tf",
+
+    # Hardware description languages
+    ".v", ".sv", ".vhd", ".vhdl",
+}
 
 SOURCE_ROOTS = {
     service: REPOSITORY_ROOT / "apps" / service / "app"
@@ -96,6 +140,10 @@ def get_source_root(service: str) -> Path:
     return root
 
 
+def is_supported_source_file(path: Path) -> bool:
+    return path.suffix.lower() in SOURCE_EXTENSIONS
+
+
 def resolve_source_file(service: str, file_path: str) -> Path:
     root = get_source_root(service)
 
@@ -118,8 +166,10 @@ def resolve_source_file(service: str, file_path: str) -> Path:
     if not target.is_file():
         raise ValueError("Source file does not exist")
 
-    if target.suffix.lower() not in {".py"}:
-        raise ValueError("Only Python source files are allowed")
+    if not is_supported_source_file(target):
+        raise ValueError(
+            f"Unsupported source file extension: {target.suffix}"
+        )
 
     return target
 
@@ -146,25 +196,29 @@ def read_source_text(target: Path) -> str:
 
 @mcp.tool()
 async def list_code_files(service: str) -> dict[str, Any]:
-    """List Python source files available for a Shira service."""
+    """List supported source files available for a Shira service."""
     try:
+        service = validate_service(service)
         root = get_source_root(service)
 
         files = sorted(
             path.relative_to(root).as_posix()
-            for path in root.rglob("*.py")
+            for path in root.rglob("*")
             if path.is_file()
+            and is_supported_source_file(path)
             and path.resolve().is_relative_to(root)
         )
 
         return {
             "success": True,
-            "service": service.strip().lower(),
+            "service": service,
             "file_count": len(files),
             "files": files,
         }
 
     except (ValueError, OSError) as exc:
+        logger.warning("Unable to list code files: %s", exc)
+
         return {
             "success": False,
             "error": str(exc),
@@ -177,7 +231,7 @@ async def read_code_file(
     service: str,
     file_path: str,
 ) -> dict[str, Any]:
-    """Read a bounded Python source file from a Shira service."""
+    """Read a bounded source file from a Shira service."""
     try:
         service = validate_service(service)
         target = resolve_source_file(service, file_path)
@@ -192,6 +246,8 @@ async def read_code_file(
         }
 
     except (ValueError, OSError) as exc:
+        logger.warning("Unable to read code file: %s", exc)
+
         return {
             "success": False,
             "error": str(exc),
@@ -205,7 +261,7 @@ async def search_code(
     case_sensitive: bool = False,
     limit: int = 20,
 ) -> dict[str, Any]:
-    """Search Python source code for a string or identifier."""
+    """Search supported source files across Shira services."""
     try:
         if not search_term or not search_term.strip():
             raise ValueError("search_term cannot be empty")
@@ -233,12 +289,13 @@ async def search_code(
         for selected_service in selected_services:
             root = get_source_root(selected_service)
 
-            files = sorted(root.rglob("*.py"))
+            files = sorted(
+                path for path in root.rglob("*")
+                if path.is_file()
+                and is_supported_source_file(path)
+            )
 
             for target in files:
-                if not target.is_file():
-                    continue
-
                 resolved = target.resolve()
 
                 if not resolved.is_relative_to(root):
@@ -260,7 +317,9 @@ async def search_code(
                 except (OSError, UnicodeDecodeError):
                     continue
 
-                for line_number, line in enumerate(content.splitlines(), start=1):
+                for line_number, line in enumerate(
+                    content.splitlines(), start=1
+                ):
                     haystack = line if case_sensitive else line.casefold()
 
                     if needle in haystack:
@@ -294,6 +353,8 @@ async def search_code(
         }
 
     except (ValueError, OSError) as exc:
+        logger.warning("Code search failed: %s", exc)
+
         return {
             "success": False,
             "error": str(exc),
