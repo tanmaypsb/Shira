@@ -263,7 +263,8 @@ def test_cli_reports_unavailable_qdrant(monkeypatch, capsys, budget):
     client.collection_exists.side_effect = ResponseHandlingException(ConnectionRefusedError())
     monkeypatch.setattr(index, "local_client", lambda port: client)
     monkeypatch.setattr(index, "approved_documents", lambda corpus, budget: [
-        Document(id="12345678-1234-5678-1234-567812345678", page_content="synthetic"),
+        Document(id="12345678-1234-5678-1234-567812345678", page_content="synthetic",
+                 metadata={"content_sha256": sha256(b"synthetic").hexdigest()}),
     ])
     monkeypatch.setattr(TokenBudget, "from_files", lambda *args: budget)
     monkeypatch.setattr(sys, "argv", ["rag", "status", "--repo", str(Path(__file__).resolve().parents[2])])
