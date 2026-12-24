@@ -1,4 +1,4 @@
-"""Inspect the approved corpus, build the local dense index or search it."""
+"""Inspect the approved corpus, build the dense index or search locally."""
 
 import argparse
 from dataclasses import asdict
@@ -7,11 +7,42 @@ from pathlib import Path
 
 from .budget import TokenBudget, TokenLimits
 from .chunking import chunk_source
+from .corpus import validate_search
 from .policy import CODE_PATHS, CONFIG_PATHS, CorpusPolicy
 from .sources import GitCorpus
 
 
-def _dense(args, corpus, budget):
+def _search_options(args):
+    filters = {}
+    for item in args.filter:
+        key, sep, value = item.partition("=")
+        if not sep or key in filters:
+            raise ValueError("Use one --filter key=value per metadata field")
+        filters[key] = value
+    validate_search(args.top_k, filters)
+    return {"top_k": args.top_k, "filters": filters}
+
+
+def _run(args, corpus, budget):
+    if args.command != "search":
+        return _dense(args, corpus, budget)
+    options = _search_options(args)
+    if args.method == "dense":
+        return _dense(args, corpus, budget, options)
+
+    from .bm25 import BM25Index
+    from .retriever import BM25Retriever
+
+    index = BM25Index(corpus, budget, k1=args.k1, b=args.b)
+    documents = BM25Retriever(index=index, **options).invoke(args.query)
+    sparse = {"score_type": "bm25", "results": [doc.model_dump() for doc in documents]}
+    if args.method == "bm25":
+        return sparse
+    dense = _dense(args, corpus, budget, options, expected_identity=index.corpus_identity)
+    return {"dense": {"score_type": "cosine", **dense}, "bm25": sparse}
+
+
+def _dense(args, corpus, budget, options=None, *, expected_identity=None):
     from qdrant_client.http.exceptions import ApiException
 
     from .embeddings import E5Embeddings, MODEL_DIR
@@ -21,6 +52,8 @@ def _dense(args, corpus, budget):
     client = local_client(args.port)
     try:
         index = DenseIndex(client, corpus, budget)
+        if expected_identity is not None and index.corpus_identity != expected_identity:
+            raise IndexErrorState("Dense and BM25 corpus identities differ")
         if args.command == "status":
             return index.status()
         embeddings = E5Embeddings(
@@ -29,13 +62,7 @@ def _dense(args, corpus, budget):
         )
         if args.command == "build":
             return index.build(embeddings, repair_invalid=args.repair_invalid)
-        filters = {}
-        for item in args.filter:
-            key, sep, value = item.partition("=")
-            if not sep or key in filters:
-                raise ValueError("Use one --filter key=value per metadata field")
-            filters[key] = value
-        retriever = DenseRetriever(index=index, embeddings=embeddings, top_k=args.top_k, filters=filters)
+        retriever = DenseRetriever(index=index, embeddings=embeddings, **options)
         documents = retriever.invoke(args.query)
         return {"results": [doc.model_dump() for doc in documents]}
     except ApiException as error:
@@ -65,6 +92,9 @@ def main():
     )
     parser.add_argument("--port", type=int, default=6333)
     parser.add_argument("--top-k", type=int, default=20)
+    parser.add_argument("--method", choices=("dense", "bm25", "compare"), help="Search method (default: dense)")
+    parser.add_argument("--k1", type=float, help="BM25 term saturation (default: 1.5)")
+    parser.add_argument("--b", type=float, help="BM25 length normalization (default: 0.75)")
     parser.add_argument("--filter", action="append", default=[], metavar="KEY=VALUE")
     args = parser.parse_args()
     if args.repair_invalid and args.command != "build":
@@ -73,8 +103,15 @@ def main():
         parser.error("search requires a non-empty query")
     if args.command != "search" and (args.query is not None or args.filter):
         parser.error("queries and filters require the search command")
+    if args.command != "search" and args.method:
+        parser.error("--method requires the search command")
+    args.method = args.method or "dense"
+    if args.method == "dense" and (args.k1 is not None or args.b is not None):
+        parser.error("--k1 and --b require --method bm25 or compare")
+    args.k1 = 1.5 if args.k1 is None else args.k1
+    args.b = 0.75 if args.b is None else args.b
     if args.show_policy and args.command:
-        parser.error("--show-policy cannot be combined with a dense command")
+        parser.error("--show-policy cannot be combined with an index or search command")
     policy = CorpusPolicy()
     try:
         corpus = GitCorpus(args.repo, policy)
@@ -102,7 +139,7 @@ def main():
             TokenLimits(args.chunk_tokens, args.embedding_tokens, args.pair_tokens, args.query_tokens),
         )
         if args.command:
-            print(json.dumps(_dense(args, corpus, budget), indent=2))
+            print(json.dumps(_run(args, corpus, budget), indent=2, allow_nan=False))
             return
         for source in corpus.sources():
             counts[source.kind] += sum(1 for _ in chunk_source(source, budget))
