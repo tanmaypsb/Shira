@@ -54,13 +54,53 @@ Alternatives listed in the original workbook are choices to evaluate, not depend
 - Verification: automated and manual retrieval evaluation, citation checks, and comparison of retrieval stages. Keep held-out labels separate and treat retrieved content as evidence.
 - Deployment: hybrid and local-first. Python 3.12 in a dedicated environment, Qdrant in an optional Compose service in a later stage, configurable model execution location, and local CPU as the baseline.
 
-Stage 1 implements ingestion and token counting with tokenizer files only. The indexing, search and reranking design remains approved future work.
+Stage 1 implements ingestion and token counting. Stage 2 implements local
+embedding generation, Qdrant indexing and dense retrieval. BM25, rank fusion,
+reranking and incremental publication remain future work.
 
 Snapshot approvals bind paths to exact Git blobs. Restricted Python selections
 retain original source coordinates and cannot expand into full-file history.
 The future index manifest should track logical file identity separately from
 revision-specific citation IDs and the embedding input fingerprint. See the
 [Stage 1 citation contract](rag/README.md#citations).
+
+## Stage 2 dense retrieval
+
+The CLI reads the same approved Git corpus and rejects incomplete ingestion.
+Sentence Transformers loads the verified `intfloat/e5-base-v2` revision
+`f52bf8ec8c7124536f0efb74aca902b2995e5bcd` locally. Queries and passages
+use their respective prefixes and the Stage 1 token budgets. The CPU baseline
+uses batches of eight and produces normalized 768-dimensional vectors.
+
+Qdrant v1.18.0 runs under the optional `rag` Compose profile with persistent
+storage and loopback-only host access. The collection `shira_dense_v1` uses
+cosine similarity and HNSW with `m=16` and `ef_construct=100`. The collection
+metadata binds it to the approved snapshot, model revision and corpus fingerprint.
+Builds use insert-only writes for missing Stage 1 UUIDs and refuse mismatched
+collections. Explicit repair uses conditional vector-only updates for invalid
+points with approved payloads. The default corpus has 125 points. Qdrant
+reported zero indexed vectors. Approximate search verification is deferred to
+an isolated synthetic fixture during evaluation.
+
+Every status and build checks the complete set of approved UUIDs and payloads,
+and validates each vector for dimensionality, finite values and a unit norm
+within an absolute tolerance of 0.00001. Search rechecks all identities and
+payloads and validates returned vectors. A successful full verification can
+be reused for 30 seconds by the same index instance. This bounds the window
+for detecting external changes to unreturned vectors under a single-writer
+assumption. Model provenance depends on the verified adapter and collection
+metadata. The live audit additionally compared each vector with fresh E5 output.
+
+The LangChain retriever returns up to 20 scored documents with original IDs
+and citations. Its metadata filters apply before Qdrant ranks candidates.
+Retaining the original document identity lets future lexical retrieval and rank
+fusion use the same keys. See the [local setup and verification guide](rag/README.md#stage-2-local-dense-retrieval).
+
+Both synchronous and asynchronous retriever calls disable automatic LangSmith
+tracing before callback setup. Explicit callbacks and enclosing traced chains
+remain controlled by the caller. Keep those boundaries local for Shira data.
+The CPU-only PyTorch wheel explains unavailable CUDA support in the current
+environment. GPU installation and testing remain deferred.
 
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
