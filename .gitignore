@@ -1,8 +1,21 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-*/
 venv/
+.virtualenv/
 .env
+.env.*
+*.env
+*.env.*
+.envrc
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*:Zone.Identifier
+*.Zone.Identifier
 .pytest_cache/
 .coverage
 htmlcov/
@@ -13,7 +26,30 @@ build/
 
 # Local backups and generated fault-injection experiment data
 *.bak
-fault-injector/data/*.jsonl
+data/
+/evaluation/*.jsonl
+!/evaluation/benchmark.jsonl
+!/evaluation/detection_events.jsonl
+!/evaluation/metric_trial_observations.jsonl
+!/evaluation/window_observations.jsonl
 
 # Generated Docker discovery metadata
 /value.json
+
+# Local model caches and generated artifacts
+.cache/
+.huggingface/
+.tokenizers/
+.models/
+model-cache/
+models-cache/
+*.safetensors
+*.gguf
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.log
+*.sqlite3
+*.db
