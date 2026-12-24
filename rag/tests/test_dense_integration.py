@@ -8,11 +8,12 @@ import numpy as np
 import pytest
 from qdrant_client import models
 
+from rag.bm25 import BM25Index
 from rag.budget import TokenBudget
 from rag.chunking import chunk_source
 from rag.embeddings import E5Embeddings, MODEL, MODEL_DIR, REVISION
 from rag.index import COLLECTION, DenseIndex, local_client
-from rag.retriever import DenseRetriever
+from rag.retriever import BM25Retriever, DenseRetriever
 from rag.sources import GitCorpus
 
 pytestmark = pytest.mark.skipif(
@@ -39,6 +40,18 @@ def test_real_e5_and_qdrant():
         assert embeddings.identity == (MODEL, REVISION)
         assert (status["identity"]["model"], status["identity"]["model_revision"]) == embeddings.identity
         assert status["points"] == status["expected_points"] == 125
+        sparse = BM25Index(corpus, budget)
+        assert len(sparse) == len(originals) == 125
+        assert sparse.corpus_identity == index.corpus_identity
+        assert sparse.corpus_identity[1] == status["identity"]["corpus_sha256"]
+        lexical = BM25Retriever(index=sparse).invoke("GET /orders 422")
+        assert lexical[0].metadata["symbol"] == "list_orders"
+        assert lexical[0].metadata["service"] == "orders"
+        for doc in lexical:
+            original = originals[doc.id]
+            assert doc.page_content == original.page_content
+            assert doc.metadata == {**original.metadata, "score": doc.metadata["score"]}
+        assert not sparse.search("reserve_stock", filters={"source_type": "incident"})
         assert status["hnsw"]["m"] == 16 and status["hnsw"]["ef_construct"] == 100
         with (
             patch.object(client, "create_collection", side_effect=AssertionError("Unexpected creation")),
