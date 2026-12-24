@@ -4,6 +4,7 @@ This package loads approved Git objects and returns citation-ready LangChain
 documents. The Stage 1 commands inspect the corpus and print counts and exclusion
 reasons. Stage 2 adds local E5 embeddings, a persistent Qdrant collection and a
 LangChain dense retriever. Stage 3 adds local BM25 and side-by-side search.
+Stage 4 adds reciprocal rank fusion and optional local MiniLM reranking.
 
 ## Corpus policy
 
@@ -91,8 +92,8 @@ The loader verifies the files, parsed configuration and BERT special-token
 layout before ingestion. The defaults target 320 tokens per chunk, reserve 128 MiniLM query tokens, and
 cap both model inputs at 512. Counting includes the E5 passage prefix, special
 tokens, and MiniLM pair overhead. Adjust the limits via CLI flags or
-`TokenLimits`. `TokenBudget.fits_pair` checks actual query-passage pairs for the
-future retrieval stage. The splitter probes at most 4,096 characters at a time
+`TokenLimits`. `TokenBudget.fits_pair` checks actual query-passage pairs before
+reranking. The splitter probes at most 4,096 characters at a time
 to bound work on oversized lines.
 
 ## Citations
@@ -157,7 +158,7 @@ The retriever accepts the query text and uses this same path. Offline tests use
 `E5Embeddings.for_testing` and `DenseIndex.for_testing` with a synthetic identity
 and a separate collection name. The test index rejects real Qdrant clients.
 
-The CLI and both retrievers' `invoke` and `ainvoke` calls disable automatic
+The CLI and all retrievers' `invoke` and `ainvoke` calls disable automatic
 LangSmith tracing before LangChain sets up callbacks. This is scoped to the
 retriever call. Explicit or inherited callback handlers, an explicit LangChain
 tracer, and enclosing chains can still observe inputs and results. Use only
@@ -299,3 +300,109 @@ documents = retriever.invoke("reserve_stock")
 Rebuild the sparse index after approving a new snapshot or changing chunk
 limits. See the [development comparisons](../PROGRESS.md#rag-stage-3) for
 rank, overlap and latency measurements.
+
+## Stage 4 hybrid retrieval
+
+Hybrid search uses the same approved corpus, tokenizer files, local E5 weights
+and running Qdrant service as dense search. It builds BM25 in memory. The
+default `search` still uses dense retrieval. `--method compare` still returns
+the dense and BM25 lists. The three new methods use the same query and exact
+metadata filters on both branches.
+
+```bash
+rag/.venv/bin/python -m rag search "GET /orders 422" --method hybrid
+rag/.venv/bin/python -m rag search "GET /orders 422" --method rerank \
+  --filter service=orders --filter source_type=code
+rag/.venv/bin/python -m rag search "GET /orders 422" --method compare-all \
+  --candidate-k 20 --rrf-k 60 --rerank-k 30 --top-k 5 --rerank-batch-size 8
+```
+
+Each branch returns up to `--candidate-k` results, default 20. The retriever
+checks the snapshot and corpus fingerprint before searching. It merges by
+original UUID and rejects duplicate IDs within a branch or conflicting text
+or citations across branches. A document present in only one branch remains
+eligible. Two empty branches return an empty list without loading MiniLM.
+
+Reciprocal rank fusion uses `RRF(d) = sum(1 / (k + rank(d)))` over branches
+containing the document. Ranks start at one. The default `--rrf-k 60` gives
+the first result in a single branch a contribution of `1/61`. The constant
+must be a positive integer below `2^53`. Larger values reduce the influence
+of rank differences. The raw cosine and BM25 scores remain diagnostic fields.
+RRF sorts by the exact rational sum. The displayed `rrf_score` retains
+the original floating-point sum for JSON, so distinct ranks can display
+the same score at extreme constants. Use `rrf_rank` for the actual order.
+Reranking sorts by descending logit. Both methods break exact ties by
+ascending UUID. Non-finite or unrepresentable component scores raise
+`ValueError`.
+
+`--method hybrid` returns up to `--top-k` fused results, default five, without
+loading MiniLM. `--method rerank` scores the first `--rerank-k` fused results,
+default 30, and returns up to five by default. Limits and batch sizes must
+be positive integers. Final Top-K cannot exceed twice the branch limit,
+and the reranking limit must cover final Top-K when reranking is enabled.
+The actual union may be smaller if branches overlap or filters exclude hits.
+`compare-all` runs each branch once and reports both candidate lists, the
+final RRF and reranked lists, and the fused and reranked candidate counts.
+The standalone dense and BM25 defaults remain 20 results.
+
+Each result retains its original `id`, `page_content` and citation metadata.
+Hybrid metadata includes `dense_rank`, `dense_score`, `bm25_rank`, `bm25_score`,
+`rrf_rank` and `rrf_score`. An absent branch has null rank and score. The
+active `score` is the RRF value or the raw MiniLM logit, also recorded as
+`rerank_score` for reranked results. Logits can be negative. Compare ranks
+within a query. Each method has its own score scale.
+
+### Local MiniLM setup
+
+The approved [MS MARCO MiniLM-L6-v2 model](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2)
+uses the Apache 2.0 license. Its six-layer English cross-encoder scores each
+query and passage jointly. The 90.9 MB weights run on CPU with the existing
+Transformers and PyTorch pins. Download only the two required assets once.
+The verified Stage 1 MiniLM tokenizer supplies the pair encoding.
+
+```bash
+revision=233902d25c440f23af6f7d6e94d2946bac0bee0a
+rag/.venv/bin/hf download cross-encoder/ms-marco-MiniLM-L6-v2 \
+  config.json model.safetensors --revision "$revision" \
+  --local-dir "rag/.models/ms-marco-MiniLM-L6-v2/$revision"
+```
+
+Use `--reranker-dir` for another local directory with the same assets.
+The loader verifies both SHA-256 hashes and caches the model by resolved
+directory on the first nonempty reranking request. Concurrent requests for
+the same directory share one initialization. Different directories can load
+independently. Only successful loads enter the four-entry cache. A failed
+load releases the lock and can be retried. A new CLI process starts with
+an empty cache. Inference runs in evaluation and inference mode, with
+eight pairs per batch by default. The query and original chunk text use BERT
+pair separators and segment IDs. Each pair must fit the configured query and
+combined budgets, at most 512 tokens including special tokens. Batches pad
+only to the longest pair. Oversized pairs, missing or mismatched assets,
+inference failures, invalid scores and inconsistent snapshots fail the
+request. The CLI emits strict JSON on success and an error on failure.
+
+For repeated Python searches, reuse the existing indexes and embedding adapter.
+Omit `reranker` for RRF alone. Both `invoke` and `ainvoke` use the local tracing
+guard described above.
+
+`HybridRetriever` freezes its configuration fields and validates limits,
+filters and model settings at execution, including after `model_copy`.
+`compare(query)` returns the query, corpus identity, both branches, the
+fused union and final results from one operation. It checks identity before
+retrieval, before selection and before returning. Selection is internal.
+To change the query, call the retriever again with the new text.
+
+```python
+from rag.hybrid import HybridRetriever
+from rag.reranker import MODEL_DIR as RERANKER_DIR, MiniLMReranker
+
+hybrid = HybridRetriever(
+    dense_index=dense_index, sparse_index=sparse_index, embeddings=embeddings,
+    reranker=MiniLMReranker(budget, corpus.root / RERANKER_DIR),
+)
+documents = hybrid.invoke("GET /orders 422")
+```
+
+The Stage 2 live test command also runs the Stage 4 integration test when
+both models are available. See [Stage 4 diagnostics](../PROGRESS.md#rag-stage-4)
+for measured CPU latency, memory and ranking changes.
