@@ -56,8 +56,8 @@ Alternatives listed in the original workbook are choices to evaluate, not depend
 
 Stage 1 implements ingestion and token counting. Stage 2 implements local
 embedding generation, Qdrant indexing and dense retrieval. Stage 3 implements
-BM25 and side-by-side retrieval. Rank fusion, reranking and incremental
-publication remain future work.
+BM25 and side-by-side retrieval. Retrieval Stage 4 implements rank fusion
+and optional cross-encoder reranking. Incremental publication remains future work.
 
 Snapshot approvals bind paths to exact Git blobs. Restricted Python selections
 retain original source coordinates and cannot expand into full-file history.
@@ -94,7 +94,7 @@ metadata. The live audit additionally compared each vector with fresh E5 output.
 
 The LangChain retriever returns up to 20 scored documents with original IDs
 and citations. Its metadata filters apply before Qdrant ranks candidates.
-Dense and lexical retrieval use the same keys for future rank fusion.
+Dense and lexical retrieval use the same keys for rank fusion.
 See the [local setup and verification guide](rag/README.md#stage-2-local-dense-retrieval).
 
 Both synchronous and asynchronous retriever calls disable automatic LangSmith
@@ -122,11 +122,43 @@ UUID, including zero and negative matches. No index files or database writes
 are needed for sparse retrieval.
 
 `rag/retriever.py` shares the LangChain tracing boundary between both methods.
-The CLI returns separate candidate lists with method-specific scores. Future
-fusion can join on UUID after checking corpus identity. Each BM25 instance
-represents one snapshot. Rebuild it when the approved inputs change. Future
-incremental publication must update corpus-wide statistics and coordinate
+The CLI returns separate candidate lists with method-specific scores.
+Each BM25 instance represents one snapshot. Rebuild it when the approved
+inputs change. Future incremental publication must update corpus-wide statistics and coordinate
 both indexes. See the [BM25 usage and tokenization guide](rag/README.md#stage-3-local-bm25-retrieval).
+
+## Stage 4 hybrid retrieval
+
+This retrieval stage belongs to the investigation milestone. `rag/hybrid.py`
+composes the existing LangChain retrievers with shared filters and per-branch
+limits. It verifies the snapshot and payload fingerprint before retrieving.
+Dense search still checks Qdrant integrity. Both branches preserve original
+UUIDs, text and citations. The hybrid path rejects conflicting duplicates and
+non-finite or unrepresentable scores. Each branch contributes up to 20
+candidates by default. The retriever freezes its fields and revalidates
+limits and model settings at execution. The comparison operation binds its
+diagnostics to the query and corpus identity. It rechecks identity before
+selection and before returning. No public method accepts a candidate pool.
+
+The union is ranked by reciprocal rank fusion. For each UUID, sum
+`1 / (k + rank)` for each branch containing it. Ranks start at one and
+`k` defaults to 60. This allows a candidate found by just one method to
+compete while avoiding arithmetic across incompatible score scales. The
+retriever retains component ranks and raw scores for inspection. Exact
+rational sums determine order and ties. Floating-point scores remain
+available for JSON diagnostics.
+
+`rag/reranker.py` lazily loads the pinned MS MARCO MiniLM-L6-v2 sequence
+classifier on CPU. It scores up to 30 fused candidates using the verified
+Stage 1 tokenizer and checks the actual pair budget. It caches the model
+in-process, evaluates batches without gradients and returns one finite raw
+logit per pair. Both ranking paths use UUIDs to resolve ties and return up
+to five documents by default. Errors stop retrieval without fallback.
+Per-directory locks serialize model initialization across concurrent calls.
+The cache holds up to four successfully loaded models. Failed loads leave
+the directory available for a retry.
+The CLI comparison reuses a single candidate pool across all four methods.
+See the [hybrid retrieval guide](rag/README.md#stage-4-hybrid-retrieval).
 
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
