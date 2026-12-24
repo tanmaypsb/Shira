@@ -5,8 +5,8 @@ The initial handoff came from the owner and the original workbook. The workbook'
 ## Current checkpoint
 
 - Phase 3, Investigation Agent. The six MCP servers precede the RAG milestone.
-- Stage 1 was pushed at `0b3cda5`. Stage 2 was pushed at `884ad1b`. Stage 3 BM25 retrieval and comparison are implemented and awaiting owner review.
-- Hybrid retrieval, reranking, incremental publication and retrieval evaluation remain pending.
+- Stage 1 was pushed at `0b3cda5`, Stage 2 at `884ad1b` and Stage 3 at `dc456cc`.
+- Retrieval Stage 4 implements hybrid search and reranking. Owner review is pending.
 - Detection evaluation has a trial runner and evaluation tools for latency and HTTP 500. Full fault coverage and live detection-time verification remain open.
 
 ## Owner-reported implementation
@@ -163,8 +163,103 @@ clone with the dense test fixture updated before the dense index. The ordered
 candidate UUIDs matched the pre-correction run for all nine queries on both
 retrievers. The Qdrant fingerprint matched the value recorded above.
 
+## RAG Stage 4
+
+The restored Stage 3 baseline at `dc456cc` passed all 153 tests on WSL.
+Local and remote main matched with 67 reachable commits. The live Qdrant
+collection matched all 125 approved payloads and the original vector
+fingerprint. Stage 4 adds `rag/hybrid.py`, `rag/reranker.py` and three new
+CLI methods. The existing dependency pins support local inference.
+See the [hybrid usage guide](rag/README.md#stage-4-hybrid-retrieval).
+
+The full suite passed **193 tests** with live E5, MiniLM and Qdrant checks
+and database writes blocked. The 40 new cases include one live integration
+test. The CLI smoke test confirmed strict JSON, the original default
+and comparison behavior, and the new methods with automatic tracing blocked.
+All 80 installed packages and 13 direct pins passed dependency checks.
+
+### Four-method development diagnostics
+
+The nine Stage 3 queries used the same unfiltered 125-chunk snapshot.
+The complete ordered dense and BM25 UUID lists matched the Stage 3 digest
+`e74adc0a0f16e070f85877c83b617fdd1d8b15ee87beec7b68e339a7445853df`.
+Dense returned 20 per query. BM25 returned the counts shown below.
+RRF ranked the full union with `k=60`. MiniLM scored up to 30 candidates.
+Both hybrid methods returned the first five. Ranks above five show where
+the selected target landed in the full pool, verified with a larger output
+limit. A miss means the target was outside that branch's top 20.
+
+| Stage 3 target | Dense rank | BM25 rank | BM25 count | RRF rank | Union | MiniLM rank | Scored |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Orders pagination `f2c59cb3` | 2 | 1 | 20 | 1 | 30 | 1 | 30 |
+| Payment creation `78a5123b` | 1 | 3 | 20 | 2 | 31 | 1 | 30 |
+| Alloy service labels `6466d7ae` | 17 | 4 | 20 | 10 | 27 | 9 | 27 |
+| `reserve_stock` `1780273b` | 3 | 3 | 14 | 3 | 20 | 3 | 20 |
+| HTTP 409 `1780273b` | 2 | 1 | 20 | 1 | 26 | 1 | 26 |
+| Inventory endpoint `b2c9959e` | 2 | 2 | 20 | 2 | 26 | 1 | 26 |
+| `PAYMENTS_URL` `e9d6a19a` | Miss | 7 | 20 | 15 | 30 | 19 | 30 |
+| Stock paraphrase `1780273b` | 5 | 7 | 13 | 2 | 27 | 7 | 27 |
+| Missing purchase `87dacbe5` | Miss | 13 | 20 | 22 | 30 | 13 | 30 |
+
+RRF placed six selected targets in the first five. MiniLM placed five
+there and moved the payment route and inventory lookup to first place.
+The stock paraphrase fell from second to seventh. These are manually
+selected development examples, with one target per query. They provide
+no estimate of benchmark recall or general retrieval quality.
+
+### CPU measurements
+
+One WSL process used four OpenMP and MKL threads, local weights and the
+existing Qdrant collection. Dense initialization including ingestion took
+599.5 ms and BM25 construction took 631.1 ms. Loading E5 took 7,734.9 ms.
+The first MiniLM load took 137.7 ms after E5 had initialized the runtime.
+The cold Orders retrieval took 105.8 ms, followed by 1,260.3 ms for scoring
+and selecting the reranked results. Model initialization was timed separately.
+
+Median wall times across 27 warm calls, three repeats of each query, were
+49.759 ms for dense, 0.448 ms for BM25 and 0.143 ms for fusion alone.
+The combined retrieval took 50.762 ms. Reranking added a median of
+1,102.449 ms. The median end-to-end retrieval and reranking time was
+1,162.640 ms. These timings exclude CLI startup and JSON serialization.
+Peak resident memory reached 660.7 MiB after E5 initialization, 900.9 MiB
+after loading MiniLM and 1,109.1 MiB after the full run. The measurements
+exclude the Qdrant server. The model cache recorded one load and 36 hits.
+
+### Stage 4 corrective verification
+
+The corrected WSL suite passed **210 tests** with E5, MiniLM and Qdrant
+integration enabled and database writes blocked. The 17 added cases cover
+concurrent initialization, retry, stale identity, candidate provenance,
+configuration changes, extreme fusion constants, invalid scores, pair
+boundaries, the default 30-to-five cutoff and tracing restoration.
+Two simultaneous live async searches returned identical results with
+one MiniLM cache miss and one hit. All 80 packages and 13 direct pins
+passed compatibility checks.
+
+The public `compare(query)` operation now retrieves and selects in one
+validated call. It returns the query and corpus identity with diagnostics.
+The retriever freezes configuration fields and checks limits again at
+execution. MiniLM initialization uses a lock per resolved directory.
+RRF uses exact fractions for ordering and retains floating-point scores
+for JSON. Unrepresentable component scores raise `ValueError`.
+
+Before and after the corrections, all 18 dense and BM25 lists matched
+the Stage 3 digest above. All nine full RRF unions and MiniLM scoring
+pools also matched in order. The SHA-256 digests of the ordered UUID lists
+were `381e1967897a66011f34188c2a00aa0ad828373b7b27a83dc01c23862d6fcf99`
+for RRF and `aa344f7f6cb775b96bac324ca2ba798a1092b5f9f86b8f35e8dbfeb118d07ada`
+for MiniLM. The ranks and candidate counts in the table above reproduced.
+
+Across 18 warm calls per run, median fusion time rose from 0.143 to
+0.261 ms. Median MiniLM scoring time was 1,071.3 ms before and 1,218.9 ms
+after. Combined retrieval and reranking took 1,122.5 and 1,274.2 ms.
+Peak process memory was 1,106.1 and 1,100.3 MiB respectively. Other
+verification jobs shared the CPU during the second run, so the total
+latency difference includes contention. The original 125-point Qdrant
+fingerprint matched throughout verification.
+
 ## Pending work
-- Hybrid retrieval, rank fusion, reranking, incremental index publication and retrieval evaluation.
+- Incremental index publication and retrieval evaluation.
 - Investigation loop, three hypotheses with evidence-backed tests, structured citations, five-fault diagnosis.
 - Broaden and verify detection evaluation across the intended fault suite.
 - All subsequent roadmap milestones: verified patches, sandbox, critic, bounded retry, PRs, benchmark and ablations, fine-tuning/serving, dashboard, documentation, safety and launch.
