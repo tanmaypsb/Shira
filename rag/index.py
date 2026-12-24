@@ -1,16 +1,15 @@
 """Dense Qdrant index for one immutable, approved Shira corpus."""
 
 from dataclasses import dataclass
-from hashlib import sha256
-import json
 from time import monotonic
-from uuid import UUID
 
 from langchain_core.documents import Document
 from qdrant_client import QdrantClient, models
 
 from .budget import TokenBudget
-from .chunking import chunk_source
+from .corpus import (
+    FILTER_FIELDS, IndexErrorState, approved_documents, approved_payloads, corpus_fingerprint, validate_search,
+)
 from .embeddings import DIMENSIONS, MODEL, REVISION, TEST_IDENTITY, E5Embeddings, validate_vector
 from .sources import GitCorpus
 
@@ -18,11 +17,6 @@ COLLECTION = "shira_dense_v1"
 HNSW_M = 16
 HNSW_EF = 100
 VECTOR_CHECK_SECONDS = 30
-FILTER_FIELDS = frozenset({"source_type", "service", "path", "revision", "symbol", "heading", "incident_id"})
-
-
-class IndexErrorState(RuntimeError):
-    """The local collection is unavailable or incompatible with the approved corpus."""
 
 
 def local_client(port: int = 6333) -> QdrantClient:
@@ -31,19 +25,6 @@ def local_client(port: int = 6333) -> QdrantClient:
     return QdrantClient(
         host="127.0.0.1", port=port, timeout=10, trust_env=False, check_compatibility=False,
     )
-
-
-def approved_documents(corpus: GitCorpus, budget: TokenBudget) -> list[Document]:
-    documents = [doc for source in corpus.sources() for doc in chunk_source(source, budget)]
-    if corpus.exclusions or not documents:
-        raise IndexErrorState("Incomplete approved corpus. Check Stage 1 ingestion and exclusions.")
-    return documents
-
-
-def _payload(doc: Document) -> dict:
-    if not doc.id or str(UUID(doc.id)) != doc.id:
-        raise ValueError("Expected a canonical Stage 1 UUID")
-    return {"chunk_id": doc.id, "text": doc.page_content, "metadata": doc.metadata}
 
 
 @dataclass
@@ -63,17 +44,17 @@ class DenseIndex:
         self._model_identity = TEST_IDENTITY if _test_only else (MODEL, REVISION)
         self._limits = budget.limits
         self._verified_at: float | None = None
-        docs = approved_documents(corpus, budget)
-        self.payloads = {doc.id: _payload(doc) for doc in docs}
-        if len(self.payloads) != len(docs):
-            raise ValueError("Duplicate Stage 1 chunk IDs")
-        canonical = json.dumps(self.payloads, sort_keys=True, separators=(",", ":"))
+        self.payloads = approved_payloads(approved_documents(corpus, budget))
         self._identity = {
             "owner": "shira-test" if _test_only else "shira", "schema": 1,
             "snapshot": corpus.policy.snapshot,
             "model": self._model_identity[0], "model_revision": self._model_identity[1],
-            "corpus_sha256": sha256(canonical.encode()).hexdigest(),
+            "corpus_sha256": corpus_fingerprint(self.payloads),
         }
+
+    @property
+    def corpus_identity(self) -> tuple[str, str]:
+        return self._identity["snapshot"], self._identity["corpus_sha256"]
 
     @classmethod
     def for_testing(cls, client, corpus: GitCorpus, budget: TokenBudget):
@@ -207,11 +188,7 @@ class DenseIndex:
         self, query: str, *, embeddings: E5Embeddings, top_k: int, filters: dict[str, str],
     ) -> list[Document]:
         self.require_model(embeddings)
-        if type(top_k) is not int or top_k < 1:
-            raise ValueError("Top-K must be a positive integer")
-        if any(key not in FILTER_FIELDS or not isinstance(value, str) or not value.strip()
-               for key, value in filters.items()):
-            raise ValueError("Invalid metadata filter")
+        validate_search(top_k, filters)
         vector = embeddings.embed_query(query)
         validate_vector(vector)
         self._check_search_ready()
