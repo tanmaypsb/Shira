@@ -55,8 +55,9 @@ Alternatives listed in the original workbook are choices to evaluate, not depend
 - Deployment: hybrid and local-first. Python 3.12 in a dedicated environment, Qdrant in an optional Compose service in a later stage, configurable model execution location, and local CPU as the baseline.
 
 Stage 1 implements ingestion and token counting. Stage 2 implements local
-embedding generation, Qdrant indexing and dense retrieval. BM25, rank fusion,
-reranking and incremental publication remain future work.
+embedding generation, Qdrant indexing and dense retrieval. Stage 3 implements
+BM25 and side-by-side retrieval. Rank fusion, reranking and incremental
+publication remain future work.
 
 Snapshot approvals bind paths to exact Git blobs. Restricted Python selections
 retain original source coordinates and cannot expand into full-file history.
@@ -93,14 +94,39 @@ metadata. The live audit additionally compared each vector with fresh E5 output.
 
 The LangChain retriever returns up to 20 scored documents with original IDs
 and citations. Its metadata filters apply before Qdrant ranks candidates.
-Retaining the original document identity lets future lexical retrieval and rank
-fusion use the same keys. See the [local setup and verification guide](rag/README.md#stage-2-local-dense-retrieval).
+Dense and lexical retrieval use the same keys for future rank fusion.
+See the [local setup and verification guide](rag/README.md#stage-2-local-dense-retrieval).
 
 Both synchronous and asynchronous retriever calls disable automatic LangSmith
 tracing before callback setup. Explicit callbacks and enclosing traced chains
 remain controlled by the caller. Keep those boundaries local for Shira data.
 The CPU-only PyTorch wheel explains unavailable CUDA support in the current
 environment. GPU installation and testing remain deferred.
+
+## Stage 3 sparse retrieval
+
+`rag/corpus.py` centralizes approved ingestion, canonical UUID checks, content
+hash validation, duplicate rejection, corpus fingerprinting and filter rules.
+Both indexes use the same Stage 1 chunker and policy. They fail on exclusions
+or an empty corpus. The snapshot revision and SHA-256 of the canonical
+UUID-to-payload mapping identify the corpus. The mapping includes original
+text and all citation metadata. Comparison requires matching identities and
+the existing dense collection checks.
+
+`rag/lexical.py` supplies the same deterministic tokenizer for both sides
+of sparse matching. `rag/bm25.py` builds a local BM25Okapi model in ascending
+UUID order. Each position maps to an approved chunk. Document frequencies
+and average length are global. Eligible documents must satisfy all filters
+and share a term with the query. Rank by descending raw score and ascending
+UUID, including zero and negative matches. No index files or database writes
+are needed for sparse retrieval.
+
+`rag/retriever.py` shares the LangChain tracing boundary between both methods.
+The CLI returns separate candidate lists with method-specific scores. Future
+fusion can join on UUID after checking corpus identity. Each BM25 instance
+represents one snapshot. Rebuild it when the approved inputs change. Future
+incremental publication must update corpus-wide statistics and coordinate
+both indexes. See the [BM25 usage and tokenization guide](rag/README.md#stage-3-local-bm25-retrieval).
 
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
