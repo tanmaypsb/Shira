@@ -5,7 +5,7 @@ The initial handoff came from the owner and the original workbook. The workbook'
 ## Current checkpoint
 
 - Phase 3, Investigation Agent. The six MCP servers precede the RAG milestone.
-- Stage 1 was approved, committed and pushed at `0b3cda5`. Stage 2 local embedding generation, Qdrant indexing and dense retrieval are implemented and awaiting owner review.
+- Stage 1 was pushed at `0b3cda5`. Stage 2 was pushed at `884ad1b`. Stage 3 BM25 retrieval and comparison are implemented and awaiting owner review.
 - Hybrid retrieval, reranking, incremental publication and retrieval evaluation remain pending.
 - Detection evaluation has a trial runner and evaluation tools for latency and HTTP 500. Full fault coverage and live detection-time verification remain open.
 
@@ -50,7 +50,7 @@ Do not assume these hashes are current HEAD or that tests still pass. Verify loc
 - The corrective pass added full vector validation, explicit conditional repair, model identity checks and automatic tracing suppression for synchronous and asynchronous retrieval. The CPU-only PyTorch 2.11.0 wheel lacks CUDA support. WSL detected the RTX 2050. No driver or package changes were made.
 - The full suite passed **93 tests** with live Qdrant writes blocked, including all 45 Stage 1 regressions. The 24 new regression cases use doubles for malformed vectors, identity conflicts, interrupted builds, repair, verification expiry and tracing. The dependency check passed for all 79 packages.
 - All 125 UUIDs, payloads and citations matched Stage 1. Independently re-embedding all passages with the pinned E5 model produced a maximum absolute component difference of 6.11 × 10⁻⁸. The repeat build reused 125 points, added zero and repaired zero without re-embedding. The collection fingerprint stayed at `1194f3b7358ecc2d35cc85c49569874f2e44e60d6e9d49d127def6455ce94351`.
-- Stage 2 changes are unstaged and awaiting review.
+- Stage 2 was approved and pushed. Local and remote main matched at `884ad1ba20e5ebe1733904740abf4e3b31fbd4f4` with 54 reachable commits before Stage 3.
 
 ### Unfiltered Orders dense baseline
 
@@ -83,8 +83,88 @@ characters of each Stage 1 UUID.
 | 19 | 0.774731 | `dc22a3b2` | tempo config 1–23 |
 | 20 | 0.774504 | `fdd078b8` | payments 73–75 |
 
+## RAG Stage 3
+
+The local BM25Okapi index uses `rank-bm25==0.2.2` with `k1=1.5` and `b=0.75`.
+Both retrievers use the approved Stage 1 loader, UUIDs, metadata and corpus
+fingerprint `5743f26c568a9684d846233168a42a3d5a254d93e4244ed1814a0228a7b82c7c`.
+The 125 chunks comprise 58 code, 27 configuration, four commit messages and
+36 diffs. Sparse retrieval uses in-memory term counts and global statistics.
+The CLI supports `search --method bm25` and `search --method compare`.
+See the [usage and tokenization examples](rag/README.md#stage-3-local-bm25-retrieval).
+
+On 2026-12-24, all **142 tests passed** on WSL, including the original 93
+and 49 new cases. The live E5 and Qdrant test ran with writes blocked.
+The dependency check passed for all 80 packages. A live comparison with
+the Orders and code filters returned three results from each method, with
+the Orders handler first in both. Default dense search and status passed.
+The 125-point collection remained complete. All IDs and payloads matched
+Stage 1. The SHA-256 of sorted point IDs, payloads and vectors before and
+after verification was `1194f3b7358ecc2d35cc85c49569874f2e44e60d6e9d49d127def6455ce94351`.
+
+### Development comparisons
+
+Each query used identical text, no filters and Top-K 20 on `b930953`.
+The nine manually selected targets were current source-code and configuration
+chunks, one per query. Both methods searched all 125 approved chunks,
+including Git diffs and commit messages. The target column gives the service
+or configuration, lines and UUID prefix.
+Overlap counts shared UUIDs across the two returned lists. Dense returned
+20 candidates each time. A miss means the selected chunk fell outside
+the returned set. These diagnostics do not measure benchmark recall or
+exhaustively label relevance.
+
+| Query | Target | Dense rank | BM25 rank | BM25 count | Overlap | Dense warm ms | BM25 warm ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Why does GET /orders return 422 when the page size is too large? | Orders 205–220 `f2c59cb3` | 2 | 1 | 20 | 10 | 54.317 | 0.769 |
+| Where does the gateway forward payment creation requests? | Gateway 74–76 `78a5123b` | 1 | 3 | 20 | 9 | 49.296 | 0.522 |
+| How does Alloy assign the service label to Docker logs sent to Loki? | Alloy 10–18 `6466d7ae` | 17 | 4 | 20 | 13 | 51.177 | 0.558 |
+| `reserve_stock` | Inventory 80–96 `1780273b` | 3 | 3 | 14 | 14 | 45.852 | 0.410 |
+| HTTP 409 insufficient stock | Inventory 80–96 `1780273b` | 2 | 1 | 20 | 14 | 45.273 | 0.448 |
+| GET /inventory/{sku} | Inventory 72–78 `b2c9959e` | 2 | 2 | 20 | 14 | 45.874 | 0.466 |
+| `PAYMENTS_URL` | Gateway 1–23 `e9d6a19a` | Miss | 7 | 20 | 10 | 43.941 | 0.427 |
+| What happens when a shopper asks for more units than are available? | Inventory 80–96 `1780273b` | 5 | 7 | 13 | 6 | 50.115 | 0.572 |
+| How can a client look up a purchase that does not exist? | Orders 224–235 `87dacbe5` | Miss | 13 | 20 | 10 | 49.817 | 0.544 |
+
+Dense reproduced the complete Orders baseline order. It ranked the payment
+route and the stock paraphrase higher. BM25 recovered the two missed
+targets. The exact configuration key ranked seventh because the query also
+matched constituent terms. The two short BM25 lists contained every
+eligible match.
+
+### Local timing
+
+One WSL CPU process used four OpenMP and MKL threads and local model files.
+Wall time used a monotonic clock. Loading both tokenizers took 34.1 ms.
+BM25 construction took 619.5 ms including Git ingestion and chunking.
+A separate ingestion took 597.0 ms. Building BM25 from those preloaded
+documents took 11.5 ms. Dense initialization took 604.7 ms including
+ingestion, and loading E5 took 7,829.3 ms. The existing Qdrant collection
+was reused throughout.
+
+The cold Orders call after setup took 129.8 ms for dense and 0.780 ms for
+BM25. Dense included the initial full vector check. The table reports
+median retriever time for each query over three repeat passes. Across the
+27 warm calls per method the medians were 48.0 ms and 0.525 ms respectively.
+Dense calls include embedding, collection checks and loopback requests.
+The timings exclude CLI startup and JSON output. The process peak resident
+memory was 147 MiB after sparse construction and 863 MiB after both paths
+ran. These are process high-water marks and exclude the Qdrant server.
+
+### Stage 3 corrective verification
+
+BM25 now validates the binary64 range for `k1` and rejects any non-finite
+score before ranking. The CLI enforces strict JSON output. The sparse-only
+test blocks E5 initialization, Qdrant construction and database access.
+All 153 tests passed on WSL with live E5 and Qdrant checks and writes blocked.
+The 11 added cases cover numerical limits and failure paths. All 80 packages
+passed the dependency check. The 13 proposed file states passed in a temporary
+clone with the dense test fixture updated before the dense index. The ordered
+candidate UUIDs matched the pre-correction run for all nine queries on both
+retrievers. The Qdrant fingerprint matched the value recorded above.
+
 ## Pending work
-- BM25 hybrid retrieval, rank fusion, reranking, incremental index publication and retrieval evaluation.
+- Hybrid retrieval, rank fusion, reranking, incremental index publication and retrieval evaluation.
 - Investigation loop, three hypotheses with evidence-backed tests, structured citations, five-fault diagnosis.
 - Broaden and verify detection evaluation across the intended fault suite.
 - All subsequent roadmap milestones: verified patches, sandbox, critic, bounded retry, PRs, benchmark and ablations, fine-tuning/serving, dashboard, documentation, safety and launch.
