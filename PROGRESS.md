@@ -4,6 +4,7 @@ The initial handoff came from the owner and the original workbook. The workbook'
 
 ## Current checkpoint
 
+- V1 baseline B1 implemented and verified offline. B2 isolated capture is next.
 - Phase 3, Investigation Agent. The six MCP servers precede the RAG milestone.
 - Stage 1 was pushed at `0b3cda5`, Stage 2 at `884ad1b` and Stage 3 at `dc456cc`.
 - Retrieval Stage 4 was pushed at `004cef3`. Stage 5 incremental indexing passed final pre-commit verification.
@@ -562,8 +563,43 @@ original collection retained 125 approved points with fingerprint
 The two untracked planning files retained their starting hashes.
 
 The agent workflow, tool execution, hypothesis testing and checkpointing
-remain pending. Stage 1 is ready for Stage 2 planning, with evidence
-permissions and tool authorization still to be defined.
+remain pending.
+
+## V1 baseline B1 — 2026-12-25
+
+The starting checkout was `f3565a1bc1f018c09fc31e8dad377a9741185925`
+with 113 reachable commits, synchronized local tracking refs and an empty
+index. The approved sequence is B1 security, B2 isolated capture,
+B3 one-call diagnosis, B4 scoring, B5 pilot, B6 causal scenarios, then
+iterative comparison, hardening, controlled remediation and release.
+
+Added `agent/baseline/` for strict incident and evidence records, source
+authorization, cloud projection and diagnosis validation. Added synthetic
+tests in `agent/tests/test_baseline.py`. The boundary denies direct Code
+and Git access, raw operational content and unreviewed RAG disclosures.
+It separates observable symptoms, supported causes, uncertainty and
+operational failures. See the [agent guide](agent/README.md) for the
+approved operations, limits and integration obligations.
+
+The focused offline suite passed **121 tests**. The initial sandbox
+regression run stalled on the first mocked Groq adapter test after 65
+LLM tests. The complete WSL run passed **219 tests** including all 98
+existing cases, with the socket and DNS blocks and in-memory HTTP transport
+intact. All ten direct dependency pins matched and pip check passed.
+No live inference, service changes, Qdrant access or dependency changes
+were needed. The planning files retained their starting hashes.
+
+The final B1 review restricted HTTP status and route success claims to
+service responses, rejected healthy verdicts with a full-window zero
+request rate, and made uninitialized RAG reviews fail closed. The expanded
+offline suite passed **124 B1 tests** and **98 existing agent tests**.
+
+B2 requires isolated services and telemetry, separate evaluator truth
+storage, trusted local identifiers, bounded windows and recovery checks.
+The application boundary does not isolate processes or constrain direct
+use of generic providers. No production RAG summaries are approved for
+cloud disclosure. The collector, provider execution and benchmark runner
+remain future work.
 
 ## First-session read-only reconciliation
 1. Read all four context files.
