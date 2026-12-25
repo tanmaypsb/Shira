@@ -58,7 +58,8 @@ Stage 1 implements ingestion and token counting. Stage 2 implements local
 embedding generation, Qdrant indexing and dense retrieval. Stage 3 implements
 BM25 and side-by-side retrieval. Retrieval Stage 4 implements rank fusion
 and optional cross-encoder reranking. Retrieval Stage 5 adds incremental
-indexing and local generation publication.
+indexing and local generation publication. Retrieval Stage 6 evaluates the
+four retrieval configurations and verifies approximate traversal in isolation.
 
 Snapshot approvals bind paths to exact Git blobs. Restricted Python selections
 retain original source coordinates and cannot expand into full-file history.
@@ -81,8 +82,8 @@ metadata binds it to the approved snapshot, model revision and corpus fingerprin
 Builds use insert-only writes for missing Stage 1 UUIDs and refuse mismatched
 collections. Explicit repair uses conditional vector-only updates for invalid
 points with approved payloads. The default corpus has 125 points. Qdrant
-reported zero indexed vectors. Approximate search verification is deferred to
-an isolated synthetic fixture during evaluation.
+reported zero indexed vectors. Stage 6 verifies approximate traversal on
+a separate synthetic fixture.
 
 Every status and build checks the complete set of approved UUIDs and payloads,
 and validates each vector for dimensionality, finite values and a unit norm
@@ -202,6 +203,35 @@ coordination and immutable published collections. Local atomic replacement
 provides visibility to readers. It provides no distributed transaction or
 power-loss guarantee. See the [generation guide](rag/README.md#stage-5-incremental-indexing).
 
+## Stage 6 retrieval evaluation
+
+The frozen benchmark lives in `rag/evaluation/v1.jsonl`, outside the approved
+source roots. It contains model-assisted relevance judgments for 60 questions
+pending independent human review.
+Reviewers can inspect each UUID, revision, line range and rationale. The
+evaluator checks both the dataset and approved corpus fingerprints before
+running any query. It verifies the original Qdrant inventory before and after
+the run. Ranking decisions use only the query and production retrievers.
+
+The evaluator runs the lexical and dense retrievers independently and calls
+the same hybrid comparison with and without MiniLM. It checks branch parity,
+the fused union and the reranker cutoff. The report separates candidate
+coverage from final ranking, development from held-out questions, and
+unanswerable questions from ranking aggregates. It stores the ordered UUIDs
+and timings under ignored `data/rag-evaluation/`.
+
+Generation pinning and HNSW use separate disposable Qdrant instances with
+temporary storage. The former builds fresh approved vectors and measures the
+cost of loading a generation. The latter compares exact and approximate
+neighbors of synthetic vectors and checks traversal using server telemetry.
+See the [retrieval evaluation guide](rag/README.md#stage-6-retrieval-evaluation).
+
+For future Investigation Agent integration, RRF without reranking is the
+recommended candidate default, subject to downstream incident-level evaluation.
+It led held-out recall@5 and hit rate@5 on this small corpus. MiniLM remains
+optional for cases where its ranking improvements justify the CPU cost.
+This recommendation leaves production retrieval defaults unchanged.
+
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
 
@@ -212,6 +242,11 @@ Before held-out investigations, enforce the same evidence restrictions across
 RAG, Code MCP and Git MCP. Direct file reads, search, commit messages, diffs and
 blame can otherwise reveal excluded material. Stage 1 applies the policy only
 to ingestion. Automated filters supplement human review of exact content.
+The tracked retrieval benchmark exposes its questions and judgments through
+repository reads and Git history. Future Code and Git MCP controls must cover
+`rag/evaluation/`, evaluation reports and tests, and any search, diff or
+history response that could reveal held-out labels. Keep those materials
+outside the investigation tools' evidence scope.
 
 ## Decision record
 The owner approved the RAG stack after completing the RAG learning phase. See the design above and [Stage 1 corpus policy](rag/README.md).
