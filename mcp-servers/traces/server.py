@@ -273,7 +273,7 @@ async def tempo_get(
                 )
 
             return await read_limited_json(response)
-        
+
 @mcp.tool()
 async def search_traces(
     service: str | None = None,
@@ -304,7 +304,7 @@ async def search_traces(
     }
 
     if service:
-        params["service.name"] = service
+        params["tags"] = f"service.name={service}"
 
     try:
         payload = await tempo_get("/api/search", params)
@@ -333,9 +333,17 @@ async def search_traces(
         if not isinstance(trace, dict):
             continue
 
+        # Tempo can omit leading zeroes. Return the same canonical ID accepted by lookup.
+        trace_id = trace.get("traceID")
+        if not isinstance(trace_id, str) or not trace_id or trace_id != trace_id.strip():
+            continue
+        try:
+            trace_id = validate_trace_id(trace_id.zfill(32))
+        except ValueError:
+            continue
         results.append(
             {
-                "trace_id": trace.get("traceID"),
+                "trace_id": trace_id,
                 "root_service": trace.get("rootServiceName"),
                 "root_operation": trace.get("rootTraceName"),
                 "start_time_unix_nano": trace.get(
@@ -351,8 +359,8 @@ async def search_traces(
         "range_minutes": range_minutes,
         "result_count": len(results),
         "traces": results,
-    }        
-    
+    }
+
 @mcp.tool()
 async def get_trace_by_id(trace_id: str) -> dict[str, Any]:
     """Retrieve the complete trace and its spans from Tempo.
@@ -397,8 +405,8 @@ async def get_trace_by_id(trace_id: str) -> dict[str, Any]:
         "trace_id": trace_id,
         "batch_count": len(batches),
         "batches": batches,
-    }        
-    
+    }
+
 @mcp.tool()
 async def list_trace_services() -> dict[str, Any]:
     """List Shira services that have trace data available in Tempo."""
@@ -439,7 +447,7 @@ async def list_trace_services() -> dict[str, Any]:
         "success": True,
         "service_count": len(services),
         "services": services,
-    }    
+    }
 
 if __name__ == "__main__":
     mcp.run()
