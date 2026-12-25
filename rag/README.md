@@ -6,6 +6,7 @@ reasons. Stage 2 adds local E5 embeddings, a persistent Qdrant collection and a
 LangChain dense retriever. Stage 3 adds local BM25 and side-by-side search.
 Stage 4 adds reciprocal rank fusion and optional local MiniLM reranking.
 Stage 5 adds incremental updates and atomic local publication of index generations.
+Stage 6 evaluates retrieval and verifies HNSW traversal in a disposable instance.
 
 ## Corpus policy
 
@@ -196,7 +197,7 @@ option to resolve conflicting payloads or ownership.
 
 Status also reports HNSW settings and the server's indexed vector count.
 The 125-point corpus is small enough for exact scanning. Approximate search
-verification is deferred to a separate synthetic fixture during evaluation.
+verification uses a separate synthetic fixture in Stage 6.
 
 Run the complete suite after building the collection with the live service and model available.
 
@@ -472,3 +473,121 @@ are outside these guarantees.
 
 The live tests verify the adoption fingerprint without copying the original
 collection. Only synthetic fixtures create and remove isolated collections.
+
+## Stage 6 retrieval evaluation
+
+Run these commands from the repository root with the dedicated environment,
+the existing local model files and the original Qdrant collection available.
+Run one experiment at a time for latency measurements.
+
+```bash
+export HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4
+rag/.venv/bin/python -B -m rag.evaluate validate
+rag/.venv/bin/python -B -m rag.evaluate run --split all --repeats 3
+rag/.venv/bin/python -B -m rag.evaluate pin
+rag/.venv/bin/python -B -m rag.evaluate ann
+```
+
+Use `--split development` or `--split held-out` to run a single split.
+Each command writes its latest JSON report under ignored `data/rag-evaluation/`
+except `validate`, which checks the dataset offline. The report includes
+configuration, software, hardware, Git HEAD, candidate and final UUIDs,
+per-query metrics, raw timing samples and aggregate tables. The normal run
+checks the audited legacy fingerprint before and after retrieval. It uses
+the frozen Git snapshot and never publishes a generation.
+
+### Judgments
+
+`rag/evaluation/v1.jsonl` contains source-grounded, model-assisted judgments
+pending independent human review. Its SHA-256 is
+`68fdea2f50d0a5f1f12783668872b1ae4e4b1f32deb218cb6f106016ecdc6c1c`.
+The evaluator checks the exact dataset hash, the 125-document corpus hash,
+unique IDs and normalized query text, split counts, answerability, UUIDs
+and citations. Each positive maps a UUID to its path, revision and inclusive
+lines. Diffs show both revisions and ranges. A missing side uses `---`.
+The benchmark is outside the allowlist and contains no incident labels.
+
+| Category | Development | Held-out |
+| --- | ---: | ---: |
+| Lexical | 4 | 6 |
+| Semantic | 3 | 7 |
+| API | 3 | 7 |
+| Configuration | 3 | 7 |
+| Git history | 3 | 7 |
+| Multi-evidence | 2 | 3 |
+| Unanswerable | 2 | 3 |
+
+All nine prior diagnostics are in development. The judgments were prepared
+from the approved chunks before scoring. A positive contains direct evidence
+for at least one requested fact or a necessary step in a multi-part answer.
+An identifier mention, import or heading alone is insufficient. Historical
+hunks can count when they show the same behavior. Questions about a specific
+change require evidence from that revision. A single query can have several
+positives, including overlapping historical and current evidence. The split
+separates questions, with shared source material across splits. Reviewers
+should inspect both the positives and omitted evidence before treating these
+labels as definitive. A revised judgment set requires a new version.
+
+The final review identified one omitted development judgment. The
+`lexical-02` query for `PAYMENTS_URL` also has direct evidence in
+`36b61da6-02fe-5c86-9a05-aad2d2c20676`, the Gateway diff at `b81bcad`
+with old lines 3–8 and new lines 3–22. The unchanged definition appears
+in its context. V1 retains the original nine positives and published
+measurements. Correcting that judgment requires a new benchmark version.
+The tracked labels can be read through Code and Git MCP unless those
+tools enforce the same exclusions before held-out investigations.
+
+### Metrics and timing
+
+Use the first occurrence of each UUID. At K = 1, 3 and 5, precision divides
+the number of positives returned by K even for a short list. Recall divides
+that count by all judged positives. Hit rate is one if any positive appears,
+otherwise zero. MRR@5 averages the reciprocal rank of the first positive in
+the first five, using zero for a miss. Macro averages weight each answerable
+question equally within its split or category. The five unanswerable questions
+have separate return counts. Retrieval has no abstention rule.
+
+Candidate recall uses the actual BM25 or dense list of up to 20, the entire
+deduplicated RRF union, or the first 30 fused candidates for MiniLM. Each
+method returns up to five final results. All four use the same unfiltered
+corpus and default settings. The evaluator checks both hybrid paths against
+the standalone branches and the pre-reranking order. It compares UUIDs,
+with raw scores used only within their own retrieval methods.
+
+Cold timings cover tokenizer loading, dense setup, inventory verification,
+BM25 construction and model initialization in a fresh process. Disk caches
+can be warm. BM25 setup includes Git loading and chunking. The preloaded
+measurement times just construction from the approved payload map. Two
+development queries warm all four methods. The benchmark then rotates method
+order deterministically for each query and repetition. End-to-end timing
+includes production retrieval, integrity checks and selection, excluding
+report assembly and JSON output. MiniLM stage timers are nested. The dense
+branch includes query embedding. Each repetition must reproduce the rankings.
+P50 is the median and P95 uses linear interpolation.
+
+### Isolated experiments
+
+The `pin` and `ann` commands require Docker and the locally cached, pinned
+Qdrant image. Each launches a separate container with temporary storage,
+a dynamic loopback port, four CPUs and a 2 GiB memory limit. Cleanup removes
+only that container and its anonymous storage. The pin experiment builds
+fresh embeddings in an isolated generation, warms once and times ten full
+pins, inventory checks and sparse-only pins. This measures reconstruction
+and integrity overhead separately from steady-state retrieval.
+
+The pin report records the disposable generation's own vector fingerprint.
+The original report's `collection_fingerprint` referred to the legacy
+reference collection. The ANN experiment generates 20,000 independent 768-dimensional float32
+Gaussian vectors and 100 independent queries with NumPy seed 20261225.
+All are normalized and checked. It uses cosine, m=16, ef_construct=100
+and search ef=100. It disables indexing during upload, then restores the
+10,000 KiB indexing threshold to avoid a small unindexed tail. It waits
+for all vectors to be indexed and checks the
+full-scan threshold. Five query pairs warm the server. The 100 timed pairs
+alternate exact and approximate order, with no payloads or filters.
+Recall@K measures overlap with the exact top K divided by K. The experiment
+requires segment telemetry showing HNSW and exact searches and zero plain
+scans. Random high-dimensional vectors have different geometry from E5.
+RRF without reranking is the recommended candidate default for future
+Investigation Agent integration, subject to incident-level evaluation.
+MiniLM remains optional. See the [measured results](../PROGRESS.md#rag-stage-6).
