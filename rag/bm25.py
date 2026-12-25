@@ -31,12 +31,23 @@ def _document_tokens(payload: dict) -> list[str]:
 
 class BM25Index:
     def __init__(self, corpus: GitCorpus, budget: TokenBudget, *, k1: float = 1.5, b: float = 0.75):
+        self.generation = None
+        payloads = approved_payloads(approved_documents(corpus, budget))
+        self._initialize(corpus.policy.snapshot, payloads, k1, b)
+
+    @classmethod
+    def _from_dense(cls, dense, *, k1=1.5, b=0.75):
+        index = cls.__new__(cls)
+        index.generation = dense.generation
+        index._initialize(dense.corpus_identity[0], dense.payloads, k1, b)
+        return index
+
+    def _initialize(self, snapshot, payloads, k1, b):
         if type(k1) not in (int, float) or not MIN_K1 <= k1 <= MAX_K1:
             raise ValueError(f"BM25 k1 must be between {MIN_K1} and {MAX_K1} inclusive")
         if type(b) not in (int, float) or not 0 <= b <= 1:
             raise ValueError("BM25 b must be between 0 and 1")
-        payloads = approved_payloads(approved_documents(corpus, budget))
-        self.corpus_identity = (corpus.policy.snapshot, corpus_fingerprint(payloads))
+        self.corpus_identity = (snapshot, corpus_fingerprint(payloads))
         self._documents = tuple(payloads[key] for key in sorted(payloads))
         terms = [_document_tokens(doc) for doc in self._documents]
         if not all(terms):
