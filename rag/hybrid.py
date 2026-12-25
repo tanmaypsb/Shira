@@ -105,7 +105,8 @@ class HybridRetriever(LocalRetriever):
         if self.top_k > 2 * self.candidate_k:
             raise ValueError("Final Top-K exceeds the maximum candidate union")
         identity = self.dense_index.corpus_identity
-        if identity != self.sparse_index.corpus_identity:
+        if (identity != self.sparse_index.corpus_identity
+                or getattr(self.dense_index, "generation", None) != getattr(self.sparse_index, "generation", None)):
             raise IndexErrorState("Dense and BM25 corpus identities differ")
         self.dense_index.require_model(self.embeddings)
         if self.reranker is not None:
@@ -122,14 +123,15 @@ class HybridRetriever(LocalRetriever):
         """Retrieve and select together, with no public input for a candidate pool."""
         with tracing_context(enabled=False, parent=False):
             identity = self._validate()
+            generation = getattr(self.dense_index, "generation", None)
             options = {"top_k": self.candidate_k, "filters": self.filters.copy()}
             dense = DenseRetriever(index=self.dense_index, embeddings=self.embeddings, **options).invoke(query)
             sparse = BM25Retriever(index=self.sparse_index, **options).invoke(query)
-            if self._validate() != identity:
+            if self._validate() != identity or getattr(self.dense_index, "generation", None) != generation:
                 raise IndexErrorState("Corpus identity changed during retrieval")
             fused = fuse(dense, sparse, k=self.rrf_k)
             results = self._select(query, fused)
-            if self._validate() != identity:
+            if self._validate() != identity or getattr(self.dense_index, "generation", None) != generation:
                 raise IndexErrorState("Corpus identity changed during selection")
             return HybridResults(query, identity, dense, sparse, fused, results)
 
