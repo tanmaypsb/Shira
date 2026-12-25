@@ -1,4 +1,4 @@
-# Investigation Agent Stage 1
+# Investigation Agent foundation and baseline
 
 This package provides an async LLM boundary. Each investigation creates one
 `LLM` session and shares it across concurrent requests. The session controls
@@ -181,6 +181,95 @@ use. The documented reasoning controls and rate headers informed the adapter.
 [Rate limits](https://console.groq.com/docs/rate-limits)
 [API reference](https://console.groq.com/docs/api-reference)
 
-Stage 2 decisions include the investigation state schema, evidence policy,
-tool authorization and orchestration. Durable PostgreSQL checkpoints,
-hypothesis testing, MCP connections and remediation remain future work.
+## Baseline B1 evidence boundary
+
+Run the focused suite from the repository root with the existing agent
+environment. B1 imports the lightweight `rag.policy` module from the checkout.
+The agent environment needs no additional packages.
+
+```bash
+agent/.venv/bin/python -B -m pytest -q -p no:cacheprovider agent/tests/test_baseline.py
+agent/.venv/bin/python -B -m pytest -q -p no:cacheprovider agent/tests
+pip --python agent/.venv/bin/python check
+```
+
+Use `Incident.parse` and `Observation.parse` on untrusted Python data. Use
+UTC-aware datetimes and an opaque UUID4 hex incident ID generated locally.
+The strict contracts reject extra fields and expose only a generic
+`BoundaryError` on invalid input. Keep raw Pydantic diagnostics local.
+Service, method and route combinations follow the current application
+routes. A route template describes an observation, with no permission
+to issue a request. The 15-minute window bounds stale evidence while
+accommodating the existing five-minute metric lookback.
+
+The future collector must call `authorize_operation` before dispatch and
+restrict arguments to the current incident. The permitted pairs are
+listed below.
+
+| Source | Operations |
+| --- | --- |
+| Health | `check_service_health` |
+| Metrics | `query_shira_metrics` |
+| Logs | `query_shira_logs` |
+| Traces | `search_traces`, `get_trace_by_id` |
+| RAG | `approved_retrieval` |
+
+All other pairs fail closed, including Code, Git, injection controls,
+evaluation, shell, filesystem, environment and remediation access.
+The future collector must bind trace lookup to a current, authorized
+search result. It must normalize raw responses locally, generate opaque
+IDs and resolve provenance in a private store. `Observation.seal()`
+binds the normalized record to its SHA-256 digest. This detects accidental
+changes. Authenticity depends on the trusted collector and storage.
+
+Only `observed` records carry facts. `empty`, `unavailable`, `rejected`
+and `failed` remain distinct and cannot support a claim. Normalize
+Prometheus duration values to milliseconds, rates to requests per second
+and counts to window totals. Preserve the actual interval. Logs and traces
+must match the incident route and method when specified. Only the gateway
+may claim a downstream application relationship, and its route must match.
+Trace searches supply durations only. HTTP status and dependency facts
+require complete trace lookup.
+
+`disclose(incident, evidence)` revalidates the immutable evidence tuple
+and returns a structured `Request` with a typed cloud projection. It
+excludes raw bodies, headers, logs, attributes, credentials, SQL, local
+paths, trace IDs, correlation hashes, absolute timestamps, incident IDs
+and provenance. The cloud receives time offsets and opaque evidence IDs.
+The final marker scan supplements the allowlist. It cannot detect all
+secrets or prompt injections. Keep raw inputs and validation details
+out of logs, traces and externally configured callbacks.
+
+RAG disclosure defaults to denial. A trusted host may configure
+`ReviewedRag` using the full approved payload map and separately reviewed
+chunk, content hash and behavioral summary tuples. B1 checks the existing
+125-document fingerprint, Stage 1 policy, revision, source blob, service,
+line range and text hash. Only the reviewed summary enum can leave the
+host. Raw excerpts, historical changes and configuration text are denied.
+There are no production cloud approvals in B1. A future corpus change
+requires explicit review and a new pin.
+
+Use `validate_diagnosis(incident, evidence, diagnosis)` on the same tuple
+and with the same policy and limits used for disclosure. A 503 can support
+an HTTP error with an inconclusive cause. A causal assertion requires
+distinct log and trace provenance, matching request correlation and
+status, overlapping intervals, source-specific events and the required
+dependency relationship. A status or duration alone is insufficient.
+Healthy requires an affirmative health check, at least three requests,
+zero 5xx rate, a positive mean duration of at most 300 ms and a successful
+route observation when applicable. A dependency span cannot establish the
+service's HTTP response or route success. A zero request rate across the
+full window contradicts positive traffic and blocks a healthy outcome.
+These are conservative pilot rules. Typed checks cannot establish that
+the upstream normalization was accurate or that a cause is definitive.
+Use `OperationalFailure` for execution failures separately from diagnosis.
+
+`Limits` caps a bundle at 16 evidence records and 20 facts per source.
+Both the 12 KiB request ceiling and the 12,000 input estimate include
+the serialized message, schema and Stage 1 framing allowance. Oversized
+bundles fail without truncation. The estimate is a heuristic for the
+provider-neutral request. B3 must check the final prompt and provider
+envelope, enforce the collection deadline and source-call cap, and
+configure one attempt, zero retries and a 1,024-token completion limit.
+B1 performs no collection or inference. Direct calls to the generic
+LLM and MCP interfaces remain outside this application boundary.
