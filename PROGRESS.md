@@ -7,6 +7,7 @@ The initial handoff came from the owner and the original workbook. The workbook'
 - Phase 3, Investigation Agent. The six MCP servers precede the RAG milestone.
 - Stage 1 was pushed at `0b3cda5`, Stage 2 at `884ad1b` and Stage 3 at `dc456cc`.
 - Retrieval Stage 4 was pushed at `004cef3`. Stage 5 incremental indexing passed final pre-commit verification.
+- Stage 5 was pushed at `89ec8b0`. Stage 6 retrieval evaluation passed final verification.
 - Detection evaluation has a trial runner and evaluation tools for latency and HTTP 500. Full fault coverage and live detection-time verification remain open.
 
 ## Owner-reported implementation
@@ -259,7 +260,7 @@ latency difference includes contention. The original 125-point Qdrant
 fingerprint matched throughout verification.
 
 ## Pending work
-- Retrieval evaluation after owner direction.
+- Independent review of Stage 6 retrieval judgments and results.
 - Investigation loop, three hypotheses with evidence-backed tests, structured citations, five-fault diagnosis.
 - Broaden and verify detection evaluation across the intended fault suite.
 - All subsequent roadmap milestones: verified patches, sandbox, critic, bounded retry, PRs, benchmark and ablations, fine-tuning/serving, dashboard, documentation, safety and launch.
@@ -324,6 +325,185 @@ The final run checked the audited fingerprint before adoption without copying
 production points. Only synthetic fixtures wrote to Qdrant. The original
 125-point fingerprint matched and no fixture collections remained. All 13
 direct pins matched and the dependency check passed for 80 installed packages.
+
+## RAG Stage 6
+
+The frozen v1 benchmark uses 60 questions, 20 development and 40 held-out.
+Of these, 18 and 37 respectively are answerable. The five unanswerable
+questions are reported separately. The 170 source-grounded, model-assisted
+positive judgments await independent human review. All UUIDs and citations
+matched the 125 approved chunks. The nine previous diagnostics stayed in
+development. No ranking or score was used to derive the labels.
+
+The benchmark ran against the original read-only collection with the
+approved E5 and MiniLM revisions, BM25 k1=1.5 and b=0.75, RRF k=60, 20
+candidates per branch and 30 fused candidates for reranking. Two complete
+runs reproduced all ordered candidate lists and final results. No settings
+or judgments changed after scoring. See the [methodology and commands](rag/README.md#stage-6-retrieval-evaluation).
+
+### Macro averages on answerable questions
+
+Candidate R measures recall over each method's actual pool. RRF uses the
+entire union and MiniLM uses its first 30 entries. P, R and H denote
+precision, recall and hit rate. All final rankings use five slots.
+
+| Split | Method | Candidate R | P@1 | R@1 | H@1 | P@3 | R@3 | H@3 | P@5 | R@5 | H@5 | MRR@5 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| development | BM25 | 0.846 | 0.500 | 0.240 | 0.500 | 0.407 | 0.436 | 0.722 | 0.378 | 0.622 | 0.833 | 0.606 |
+| development | dense | 0.920 | 0.611 | 0.224 | 0.611 | 0.463 | 0.481 | 0.778 | 0.400 | 0.665 | 1.000 | 0.742 |
+| development | RRF | 0.980 | 0.722 | 0.341 | 0.722 | 0.537 | 0.589 | 0.944 | 0.411 | 0.672 | 0.944 | 0.833 |
+| development | MiniLM | 0.980 | 0.833 | 0.354 | 0.833 | 0.537 | 0.560 | 0.889 | 0.444 | 0.696 | 0.944 | 0.872 |
+| held-out | BM25 | 0.885 | 0.486 | 0.223 | 0.486 | 0.360 | 0.440 | 0.649 | 0.330 | 0.684 | 0.811 | 0.589 |
+| held-out | dense | 0.942 | 0.649 | 0.343 | 0.649 | 0.459 | 0.621 | 0.838 | 0.324 | 0.701 | 0.865 | 0.745 |
+| held-out | RRF | 0.962 | 0.649 | 0.312 | 0.649 | 0.514 | 0.677 | 0.838 | 0.389 | 0.816 | 0.919 | 0.753 |
+| held-out | MiniLM | 0.962 | 0.703 | 0.326 | 0.703 | 0.505 | 0.637 | 0.811 | 0.378 | 0.747 | 0.865 | 0.761 |
+
+### Recall@5 by category
+
+| Split | Category | n | BM25 | Dense | RRF | MiniLM |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| development | lexical | 4 | 0.639 | 0.608 | 0.714 | 0.664 |
+| development | semantic | 3 | 0.194 | 0.361 | 0.444 | 0.306 |
+| development | api | 3 | 1.000 | 0.833 | 0.833 | 1.000 |
+| development | config | 3 | 0.833 | 0.722 | 0.722 | 0.722 |
+| development | history | 3 | 0.833 | 0.833 | 0.833 | 1.000 |
+| development | multi | 2 | 0.029 | 0.647 | 0.368 | 0.397 |
+| held-out | lexical | 6 | 1.000 | 0.944 | 1.000 | 1.000 |
+| held-out | semantic | 7 | 0.571 | 0.643 | 0.857 | 0.643 |
+| held-out | api | 7 | 0.752 | 0.673 | 0.902 | 0.859 |
+| held-out | config | 7 | 0.929 | 0.929 | 0.952 | 0.976 |
+| held-out | history | 7 | 0.357 | 0.476 | 0.548 | 0.357 |
+| held-out | multi | 3 | 0.347 | 0.403 | 0.458 | 0.597 |
+
+### Observations
+
+RRF achieved the highest observed held-out recall@5 of 81.6% and hit
+rate@5 of 91.9%. MiniLM reduced recall@5 to 74.7% and raised median
+latency from 51.48 ms to 1,269.87 ms. MiniLM
+increased first-place hits from 24 to 26 of 37, while top-five hits fell
+from 34 to 32. Its input pool retained the same mean recall as the full
+union. For these judgments, the five-result selection accounted for the
+loss. The 30-candidate cutoff removed no positives from the fused pools.
+BM25 matched or exceeded dense recall@5 on the lexical and API subsets.
+The history questions expose difficulty distinguishing historical hunks
+from near-identical current content. MiniLM led recall@5 for configuration
+and multi-evidence questions.
+
+RRF without reranking is the recommended candidate default for future
+Investigation Agent integration, subject to downstream incident-level
+evaluation. MiniLM remains available as an optional component. Production
+defaults remain unchanged.
+
+On `semantic-04`, BM25 found both payment simulation chunks in its top
+five. Dense placed them eighth and ninth. Fusion raised them to third
+and fourth. On `multi-05`, MiniLM moved two more Alloy excerpts into
+the first five, increasing recall from 3/8 to 5/8. On `history-10`, RRF
+placed the original Alloy source fifth. MiniLM dropped it from the top five.
+On `semantic-08`, neither the order model nor creation handler made any
+method's top five, despite both appearing in the fused pool. On
+`history-06`, BM25 missed all four Compose hunks in its candidates.
+Dense recovered three, but none reached the fused top five.
+
+Three held-out multi-evidence questions have six to eight positives each.
+Their mean recall@5 ceiling is 76.4%. The benchmark counts chunks, so a
+current source and its historical addition can both earn credit. These
+numbers describe retrieval against the present judgments. They cannot
+establish incident diagnosis accuracy or generalization to other repositories.
+
+All methods returned evidence for all five unanswerable questions. BM25
+returned 24 of 25 possible results and each other method returned 25.
+These retrievers have no verified abstention mechanism.
+
+### CPU timing
+
+The isolated run used WSL2 on an Intel i5-12450H, 12 logical CPUs,
+four OpenMP and MKL threads, Python 3.12.16, PyTorch 2.11.0+cpu,
+Sentence Transformers 6.3.0, Transformers 5.27.1 and Qdrant 1.18.0.
+The project HEAD was `89ec8b0` with local Stage 6 changes. Fresh-process
+setup took 49.7 ms for tokenizers, 1179.8 ms for dense setup, 97.6 ms for the
+full legacy audit, 862.4 ms for BM25 including ingestion and
+20.7 ms for BM25 on preloaded payloads. E5 loaded in 9095.1 ms and
+MiniLM in 207.9 ms after E5 initialization. The first pass overlapped
+the ANN experiment. The table uses the separate repeat without competing
+experiments. Two development warm-ups preceded three passes over 60
+questions. Branch, embedding, fusion and reranking times are nested
+within the MiniLM call. The end-to-end timings include integrity checks.
+
+| Operation | n | Mean ms | P50 ms | P95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| BM25 | 180 | 0.727 | 0.720 | 1.038 |
+| dense | 180 | 53.072 | 52.562 | 64.498 |
+| RRF | 180 | 52.026 | 51.477 | 62.411 |
+| embedding | 180 | 33.782 | 33.620 | 42.088 |
+| dense_branch | 180 | 50.296 | 49.762 | 59.454 |
+| sparse_branch | 180 | 0.500 | 0.503 | 0.609 |
+| fusion | 180 | 0.277 | 0.271 | 0.358 |
+| reranking | 180 | 1196.176 | 1215.005 | 1411.707 |
+| MiniLM | 180 | 1247.825 | 1269.874 | 1463.237 |
+
+An isolated fresh generation measured the cost of pinning and integrity
+checks. The inventory row measures a separate full verification on the pin.
+This cost is outside the steady-state timings above.
+
+| Operation | n | Mean ms | P50 ms | P95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| pin | 10 | 728.269 | 730.344 | 760.059 |
+| inventory | 10 | 50.967 | 50.387 | 54.080 |
+| sparse_pin | 10 | 695.872 | 685.045 | 752.717 |
+
+### Synthetic HNSW verification
+
+A disposable Qdrant 1.18.0 instance indexed all 20,000 unit vectors in
+15.13 seconds from collection creation to green status, including uploads.
+The 60,000 KiB vector set exceeded the 10,000 KiB full-scan threshold.
+An earlier run with indexing during upload left 2,336 points unindexed.
+The final run deferred indexing until upload completed. It retained m=16,
+ef_construct=100, search ef=100 and cosine. Segment telemetry at detail
+level 4 recorded 100 unfiltered HNSW searches, 100 exact searches and
+zero plain scans after warm-up.
+
+| Operation | n | Mean ms | P50 ms | P95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| exact | 100 | 5.737 | 5.605 | 7.069 |
+| ann | 100 | 3.693 | 3.518 | 4.648 |
+
+Overlap with exact neighbors was 0.380 at one, 0.316 at five, 0.312 at
+ten and 0.327 at twenty. The earlier concurrent run with indexing during
+upload had recall@20 of 0.3005. Exact rankings reproduced across both
+runs. Graph construction can vary even with a fixed vector seed.
+The final ANN run was faster than exact search and lost many neighbors
+on independent random vectors. The results describe this synthetic
+workload only. No production collection or storage volume was used.
+
+### Final review of v1
+
+The development query `lexical-02` omitted the `PAYMENTS_URL` definition
+in Gateway diff `36b61da6-02fe-5c86-9a05-aad2d2c20676` at `b81bcad`.
+The definition is unchanged context in old lines 3–8 and new lines 3–22.
+V1 includes comparable historical evidence elsewhere. The omission affects
+the completeness of development judgments. A corrected set requires a
+new version and a fresh evaluation. V1 and its reported results remain
+frozen. The held-out split is unaffected.
+
+The independently recomputed per-query metrics, macro and category tables,
+timings and ANN recall matched the saved results. A direct cosine search
+over regenerated synthetic vectors reproduced all 100 exact top-20 lists.
+The evaluator now rejects short reranker output. New pin reports identify
+the disposable generation's vector digest instead of the legacy reference
+fingerprint. These checks leave the original measurements intact.
+
+### Verification
+
+The complete WSL suite passed **253 tests** in 23.08 seconds, including
+the 235 existing tests and 18 new evaluation cases. Live E5, MiniLM and
+Qdrant checks ran with writes restricted to disposable test collections.
+All 13 direct pins matched and the dependency check passed for all 80
+packages. The original collection retained all 125 approved points and
+the full ID, payload and vector fingerprint
+`1194f3b7358ecc2d35cc85c49569874f2e44e60d6e9d49d127def6455ce94351`.
+No experiment containers, volumes or fixture collections remained.
+The reports are in ignored `data/rag-evaluation/`. Production continues
+to use the legacy collection.
 
 ## First-session read-only reconciliation
 1. Read all four context files.
