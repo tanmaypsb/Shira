@@ -147,6 +147,43 @@ class ResponseParsingTests(unittest.IsolatedAsyncioTestCase):
         yield data
 
 
+class TraceToolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_search_restores_omitted_leading_zeroes_for_lookup(self):
+        trace_id = "7b88726f12aadc454c957686e1a3d819"
+        shortened = trace_id[1:]
+        traces = [{"traceID": value} for value in (shortened, "", None, "0", "z", "f" * 33)]
+        with patch.object(server, "tempo_get", side_effect=[{"traces": traces}, {"batches": [{}]}]) as get:
+            result = await server.search_traces(service="payments")
+            self.assertEqual(result["result_count"], 1)
+            lookup_id = result["traces"][0]["trace_id"]
+            self.assertEqual(lookup_id, shortened.zfill(32))
+            lookup = await server.get_trace_by_id(lookup_id)
+            self.assertEqual(lookup["batch_count"], 1)
+            get.assert_awaited_with(f"/api/traces/{lookup_id}")
+
+    async def test_service_filter_uses_tempo_tags(self):
+        with patch.object(server, "tempo_get", return_value={"traces": []}) as get:
+            result = await server.search_traces(service=" PAYMENTS ", limit=10, range_minutes=60)
+        path, params = get.await_args.args
+        self.assertEqual(path, "/api/search")
+        self.assertEqual(params["tags"], "service.name=payments")
+        self.assertNotIn("service.name", params)
+        self.assertEqual(result["service_filter"], "payments")
+
+    async def test_missing_trace_returns_error_without_batch_count(self):
+        from test_client import validate_lookup
+
+        trace_id = "7b88726f12aadc454c957686e1a3d819"
+        with patch.object(server, "tempo_get", side_effect=RuntimeError("Tempo request failed with HTTP 404")):
+            result = await server.get_trace_by_id(trace_id)
+        self.assertFalse(result["success"])
+        self.assertEqual(result["trace_id"], trace_id)
+        self.assertEqual(result["batches"], [])
+        self.assertNotIn("batch_count", result)
+        with self.assertRaisesRegex(RuntimeError, "Trace lookup failed"):
+            validate_lookup(result, trace_id)
+
+
 class TempoGetTests(unittest.IsolatedAsyncioTestCase):
     async def test_http_503_rejected(self):
         mock_client = MagicMock()
