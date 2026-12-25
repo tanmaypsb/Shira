@@ -232,6 +232,43 @@ It led held-out recall@5 and hit rate@5 on this small corpus. MiniLM remains
 optional for cases where its ranking improvements justify the CPU cost.
 This recommendation leaves production retrieval defaults unchanged.
 
+## Investigation Agent Stage 1
+
+The `agent/` package owns the LLM boundary. Its separate Python 3.12
+environment shares compatible LangChain Core and Pydantic pins with RAG.
+The approved stack uses LangGraph for future orchestration, Groq Cloud
+with `openai/gpt-oss-120b`, and PostgreSQL for future durable checkpoints.
+Stage 1 implements the async model session only. There is no paid fallback.
+
+`LLM.complete` accepts typed messages and optional structured output or
+native tool definitions. The Groq adapter uses ChatGroq with explicit
+timeouts, zero SDK retries and a single guarded send per attempt. It
+validates raw output before normalization and suppresses reasoning content.
+Tool calls remain data. The deterministic mock and replay providers use
+the same validation, accounting and telemetry path.
+
+One shared session per investigation reserves attempts and estimated
+tokens before each call. The default target is three to five calls with
+a hard cap of ten attempts. Complete usage reconciles the reservation.
+Partial or inconsistent usage retains each component's allowance, including
+on HTTP errors. Reasoning counts are included in completion usage. The
+configurable 32,000-token ceiling is local to the
+session. It cannot enforce account-wide quotas or verify billing status.
+Only bounded transient retries are allowed.
+
+OpenTelemetry records operational counts, durations and error categories.
+Automatic LangSmith tracing is disabled. Future integration must enforce
+evidence permissions before transmission and keep held-out data outside
+MCP and model access. RRF is the candidate retrieval default for later
+investigations, with MiniLM optional. See the [agent guide](agent/README.md).
+
+The owner verified text, strict JSON and native tools in three synthetic
+Groq calls. The smoke test now checks the expected text locally as well.
+The Traces MCP smoke client uses recent search results. Tempo search uses
+the service tag filter and restores omitted leading zeroes on trace IDs
+before passing them to strict lookup. Errors are checked before reading
+success-only fields. These checks remain independent of the agent workflow.
+
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
 
