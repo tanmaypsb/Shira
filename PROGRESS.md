@@ -6,7 +6,7 @@ The initial handoff came from the owner and the original workbook. The workbook'
 
 - Phase 3, Investigation Agent. The six MCP servers precede the RAG milestone.
 - Stage 1 was pushed at `0b3cda5`, Stage 2 at `884ad1b` and Stage 3 at `dc456cc`.
-- Retrieval Stage 4 implements hybrid search and reranking. Owner review is pending.
+- Retrieval Stage 4 was pushed at `004cef3`. Stage 5 incremental indexing passed final pre-commit verification.
 - Detection evaluation has a trial runner and evaluation tools for latency and HTTP 500. Full fault coverage and live detection-time verification remain open.
 
 ## Owner-reported implementation
@@ -259,11 +259,71 @@ latency difference includes contention. The original 125-point Qdrant
 fingerprint matched throughout verification.
 
 ## Pending work
-- Incremental index publication and retrieval evaluation.
+- Retrieval evaluation after owner direction.
 - Investigation loop, three hypotheses with evidence-backed tests, structured citations, five-fault diagnosis.
 - Broaden and verify detection evaluation across the intended fault suite.
 - All subsequent roadmap milestones: verified patches, sandbox, critic, bounded retry, PRs, benchmark and ablations, fine-tuning/serving, dashboard, documentation, safety and launch.
 - Foundation and detection implementation completeness: confirm from repository; do not infer all tasks are done just because Phase 3 has started.
+
+## RAG Stage 5
+
+On 25 December 2026, the WSL RAG suite passed **230 tests** in 24.95 seconds
+with `SHIRA_RAG_INTEGRATION=1`, offline model loading and four CPU threads.
+This includes the 210 existing tests and 20 new cases in
+`rag/tests/test_generations.py`. The verification wrapper restricted live
+Qdrant writes to isolated generation collections. The dependency check
+(`pip --python rag/.venv/bin/python check`) reported no broken requirements. All 13 direct
+pins matched the installed versions across 80 packages.
+
+`rag/generations.py` adds versioned manifests, a single writer, verified
+vector reuse, atomic publication, pinning, rollback and explicit cleanup.
+`rag/index.py` adds isolated collections and inventory verification.
+`rag/embeddings.py` shares the passage prefix with the input hash.
+`rag/bm25.py` derives the sparse index from the same payloads.
+`rag/hybrid.py` validates generation identity. `rag/__main__.py` adds
+generation commands and routes searches through the active pin.
+
+Live CPU E5 and Qdrant results on synthetic runbooks and a temporary adoption
+copy of the approved collection follow. Moved chunks count as metadata-only.
+
+| Operation | Unchanged | Added | Modified | Metadata only | Deleted | Reused | Embedded | Published |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Legacy adoption | 125 | 0 | 0 | 0 | 0 | 125 | 0 | Yes |
+| Initial fixture | 0 | 3 | 0 | 0 | 0 | 0 | 3 | Yes |
+| Repeat | 3 | 0 | 0 | 0 | 0 | 3 | 0 | No |
+| Incremental | 0 | 1 | 1 | 1 | 1 | 1 | 2 | Yes |
+| Full rebuild | 3 | 0 | 0 | 0 | 0 | 0 | 3 | Yes |
+
+Incremental and full builds matched on payloads, vectors within absolute
+tolerance 0.000001 and complete hybrid results with MiniLM. The live test
+injected inference and upsert failures. The previous generation remained
+readable, the abandoned staging collection was explicitly cleaned and rollback
+succeeded. Local tests also simulated partial writes, validation failure,
+failed pointer replacement, corrupt vectors and lost pointers. A hybrid request
+retained its original generation when publication occurred between branches.
+
+The original `shira_dense_v1` still has 125 approved points. The full ID,
+payload and vector SHA-256 before and after testing was
+`1194f3b7358ecc2d35cc85c49569874f2e44e60d6e9d49d127def6455ce94351`.
+No test collections remain. The production index still uses the legacy
+collection. Adoption requires an explicit command. Published generations
+require retained Git objects and local storage. See the
+[Stage 5 guide](rag/README.md#stage-5-incremental-indexing).
+
+### Stage 5 final review
+
+The live WSL suite passed **235 tests** in 38.18 seconds. The five added
+regressions cover a changed but normalized legacy vector, lost retained IDs,
+symlinked files, verification expiry and generation changes during retrieval.
+The pointer now carries a checksum. A verified pin starts the existing
+30-second window, avoiding a second vector download on the first search.
+Full checks after expiry verify the stored digest. Hybrid retrieval checks
+the original generation throughout the request.
+
+The final run checked the audited fingerprint before adoption without copying
+production points. Only synthetic fixtures wrote to Qdrant. The original
+125-point fingerprint matched and no fixture collections remained. All 13
+direct pins matched and the dependency check passed for 80 installed packages.
 
 ## First-session read-only reconciliation
 1. Read all four context files.
