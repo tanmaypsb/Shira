@@ -269,6 +269,38 @@ the service tag filter and restores omitted leading zeroes on trace IDs
 before passing them to strict lookup. Errors are checked before reading
 success-only fields. These checks remain independent of the agent workflow.
 
+## V1 baseline and evidence security
+
+The approved V1 sequence follows **Measure → Improve → Automate**.
+Build B1 evidence security and contracts, B2 isolated incident capture,
+B3 deterministic one-call diagnosis, B4 scoring and evaluation, B5 a
+live pilot and B6 distinguishable causal scenarios. Compare the iterative
+Investigation Agent against that baseline before hardening and controlled
+remediation. V1 remediation is limited to an approved restart with recovery
+verification or a proposed code-fix PR tested in an isolated sandbox.
+The original roadmap remains the historical plan.
+
+B1 implements an application boundary under `agent/baseline/`. Use the
+same authorization, projection and typed claim validation for both future
+investigators. Only restricted Health, Metrics, Logs, Traces and reviewed
+RAG evidence is eligible. Direct Code and Git access, control endpoints,
+evaluation data and unrestricted local tools remain outside the boundary.
+Local provenance and SHA-256 integrity checks bind facts to an incident.
+The cloud projection contains only typed facts, relative times and opaque
+citations. RAG indexing approval is separate from cloud approval. The
+existing corpus pin and policy must match, and a distinct review must
+authorize the exact summary. Raw excerpts are denied.
+
+Observable failures and underlying causes have separate fields. A cause
+requires correlated, independent log and trace evidence with compatible
+events and service relationships. Healthy requires affirmative evidence.
+Operational failures have a separate contract. These checks establish
+structural support under trusted normalization. They cannot authenticate
+raw service data, prove causation or isolate processes. B2 must separate
+truth and capture storage from the investigator. B3 must guard dispatch,
+normalize untrusted responses and pin the exact bundle across disclosure
+and validation. See the [agent guide](agent/README.md).
+
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
 
