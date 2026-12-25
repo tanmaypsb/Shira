@@ -12,6 +12,7 @@ from .policy import CODE_PATHS, CONFIG_PATHS, CorpusPolicy
 from .sources import GitCorpus
 
 HYBRID_METHODS = ("hybrid", "rerank", "compare-all")
+GENERATION_COMMANDS = ("update", "rebuild", "generation-status", "rollback", "cleanup")
 
 
 def _search_options(args):
@@ -26,9 +27,18 @@ def _search_options(args):
 
 
 def _run(args, corpus, budget):
+    if args.command in GENERATION_COMMANDS:
+        return _generation_command(args, corpus, budget)
     if args.command != "search":
         return _dense(args, corpus, budget)
     options = _search_options(args)
+    directory = corpus.root / "data/rag"
+    if directory.exists() or directory.is_symlink() or directory.parent.is_symlink():
+        return _generation_command(args, corpus, budget, options)
+    return _legacy_search(args, corpus, budget, options)
+
+
+def _legacy_search(args, corpus, budget, options):
     if args.method == "dense":
         return _dense(args, corpus, budget, options)
 
@@ -76,12 +86,66 @@ def _hybrid(args, root, budget, dense_index, sparse_index, embeddings, options):
     }
 
 
+def _generation_command(args, corpus, budget, options=None):
+    from qdrant_client.http.exceptions import ApiException
+
+    from .embeddings import E5Embeddings, MODEL_DIR
+    from .generations import GenerationStore
+    from .index import IndexErrorState, local_client
+    from .retriever import BM25Retriever
+
+    sparse_only = args.command == "search" and args.method == "bm25"
+    client = None if sparse_only else local_client(args.port)
+    try:
+        store = GenerationStore(client, corpus, budget)
+        if args.command == "generation-status":
+            return store.status()
+        if args.command == "rollback":
+            return store.rollback(args.query)
+        if args.command == "cleanup":
+            return store.cleanup(args.query)
+        if args.command == "search":
+            pinned = store.pin(k1=args.k1, b=args.b, sparse_only=sparse_only)
+            if pinned is None:
+                return _legacy_search(args, corpus, budget, options)
+            if pinned.manifest["limits"] != asdict(budget.limits):
+                raise ValueError("Use the active generation's token limits for search")
+            if args.method in ("bm25", "compare"):
+                docs = BM25Retriever(index=pinned.sparse, **options).invoke(args.query)
+                sparse = {"score_type": "bm25", "results": [doc.model_dump() for doc in docs]}
+                if sparse_only:
+                    return sparse
+        embeddings = E5Embeddings(
+            budget, corpus.root / (args.model_dir or MODEL_DIR),
+            device=args.device, batch_size=args.batch_size,
+        )
+        if args.command != "search":
+            return store.update(embeddings, rebuild=args.command == "rebuild", adopt=args.adopt)
+        if args.method in HYBRID_METHODS:
+            return _hybrid(args, corpus.root, budget, pinned.dense, pinned.sparse, embeddings, options)
+        dense = _dense_results(args, pinned.dense, embeddings, options)
+        if args.method == "compare":
+            return {"dense": {"score_type": "cosine", **dense}, "bm25": sparse}
+        return dense
+    except ApiException as error:
+        raise IndexErrorState("Local Qdrant request failed. Check the rag profile and loopback port.") from error
+    finally:
+        if client is not None:
+            client.close()
+
+
+def _dense_results(args, index, embeddings, options):
+    from .retriever import DenseRetriever
+
+    retriever = DenseRetriever(index=index, embeddings=embeddings, **options)
+    return {"results": [doc.model_dump() for doc in retriever.invoke(args.query)]}
+
+
 def _dense(args, corpus, budget, options=None, *, expected_identity=None, sparse_index=None):
     from qdrant_client.http.exceptions import ApiException
 
     from .embeddings import E5Embeddings, MODEL_DIR
     from .index import DenseIndex, IndexErrorState, local_client
-    from .retriever import DenseRetriever
 
     client = local_client(args.port)
     try:
@@ -98,9 +162,7 @@ def _dense(args, corpus, budget, options=None, *, expected_identity=None, sparse
             return index.build(embeddings, repair_invalid=args.repair_invalid)
         if sparse_index is not None:
             return _hybrid(args, corpus.root, budget, index, sparse_index, embeddings, options)
-        retriever = DenseRetriever(index=index, embeddings=embeddings, **options)
-        documents = retriever.invoke(args.query)
-        return {"results": [doc.model_dump() for doc in documents]}
+        return _dense_results(args, index, embeddings, options)
     except ApiException as error:
         raise IndexErrorState("Local Qdrant request failed. Check the rag profile and loopback port.") from error
     finally:
@@ -109,8 +171,9 @@ def _dense(args, corpus, budget, options=None, *, expected_identity=None, sparse
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", nargs="?", choices=("build", "status", "search"))
-    parser.add_argument("query", nargs="?")
+    parser.add_argument("command", nargs="?", choices=("build", "status", "search", *GENERATION_COMMANDS))
+    parser.add_argument("query", nargs="?", help="Search text or the generation ID for rollback or cleanup")
+    parser.add_argument("--adopt", action="store_true", help="With update, copy verified legacy vectors once")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--show-policy", action="store_true")
     parser.add_argument("--e5-tokenizer", type=Path)
@@ -141,9 +204,15 @@ def main():
     args = parser.parse_args()
     if args.repair_invalid and args.command != "build":
         parser.error("--repair-invalid requires the build command")
+    if args.adopt and args.command != "update":
+        parser.error("--adopt requires update")
+    if args.command in ("rollback", "cleanup") and not args.query:
+        parser.error("A generation ID is required")
     if args.command == "search" and (not args.query or not args.query.strip()):
         parser.error("search requires a non-empty query")
-    if args.command != "search" and (args.query is not None or args.filter):
+    if args.command != "search" and (args.filter or (
+        args.query is not None and args.command not in ("rollback", "cleanup")
+    )):
         parser.error("queries and filters require the search command")
     if args.command != "search" and args.method:
         parser.error("--method requires the search command")
