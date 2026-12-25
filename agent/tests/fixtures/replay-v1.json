@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "request_sha256": "956e3d76d9834cb7028fa9f9d7b8ad2def776892088eea2c803fe5ce521d2dbb",
+      "reply": {"finish": "stop", "text": "blue", "usage": {"prompt": 15, "completion": 3, "total": 18}}
+    },
+    {
+      "request_sha256": "2074c8b08c2e07feddff74ab7ff32d2cb7f88148ad2ae0d73311754935b22d2a",
+      "reply": {"finish": "stop", "text": "{\"color\":\"blue\"}", "usage": {"prompt": 22, "completion": 8, "total": 30}}
+    },
+    {
+      "request_sha256": "748ec7dda4f6e018fce1ad473ba82618e4165d2c2786e64541d3fe2fbd178c40",
+      "reply": {"finish": "tool_calls", "calls": [{"id": "synthetic-1", "name": "suggest_color", "arguments": "{\"color\":\"blue\"}"}],
+                "usage": {"prompt": 34, "completion": 12, "total": 46, "reasoning": 2}}
+    }
+  ]
+}
