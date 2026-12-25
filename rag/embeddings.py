@@ -12,6 +12,7 @@ from .budget import TOKENIZER_FILE_SHA256, TokenBudget
 MODEL = "intfloat/e5-base-v2"
 REVISION = "f52bf8ec8c7124536f0efb74aca902b2995e5bcd"
 DIMENSIONS = 768
+PASSAGE_PREFIX = "passage: "
 NORM_TOLERANCE = 1e-5
 TEST_IDENTITY = ("synthetic-test-encoder", "test-only")
 MODEL_DIR = Path("rag/.models/e5-base-v2") / REVISION
@@ -115,7 +116,7 @@ class E5Embeddings(Embeddings):
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         if any(not text.strip() or not self.budget.fits(text) for text in texts):
             raise ValueError("Passage is empty or exceeds the Stage 1 token budget")
-        return self._encode(["passage: " + text for text in texts])
+        return self._encode([PASSAGE_PREFIX + text for text in texts])
 
     def embed_query(self, text: str) -> list[float]:
         if not text.strip():
