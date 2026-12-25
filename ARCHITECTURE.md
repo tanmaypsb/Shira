@@ -57,12 +57,13 @@ Alternatives listed in the original workbook are choices to evaluate, not depend
 Stage 1 implements ingestion and token counting. Stage 2 implements local
 embedding generation, Qdrant indexing and dense retrieval. Stage 3 implements
 BM25 and side-by-side retrieval. Retrieval Stage 4 implements rank fusion
-and optional cross-encoder reranking. Incremental publication remains future work.
+and optional cross-encoder reranking. Retrieval Stage 5 adds incremental
+indexing and local generation publication.
 
 Snapshot approvals bind paths to exact Git blobs. Restricted Python selections
 retain original source coordinates and cannot expand into full-file history.
-The future index manifest should track logical file identity separately from
-revision-specific citation IDs and the embedding input fingerprint. See the
+The generation manifest tracks source provenance separately from revision-specific
+citation IDs and the embedding input fingerprint. See the
 [Stage 1 citation contract](rag/README.md#citations).
 
 ## Stage 2 dense retrieval
@@ -124,8 +125,8 @@ are needed for sparse retrieval.
 `rag/retriever.py` shares the LangChain tracing boundary between both methods.
 The CLI returns separate candidate lists with method-specific scores.
 Each BM25 instance represents one snapshot. Rebuild it when the approved
-inputs change. Future incremental publication must update corpus-wide statistics and coordinate
-both indexes. See the [BM25 usage and tokenization guide](rag/README.md#stage-3-local-bm25-retrieval).
+inputs change. Generation publication rebuilds corpus-wide statistics from the
+same approved payloads as the dense index. See the [BM25 usage and tokenization guide](rag/README.md#stage-3-local-bm25-retrieval).
 
 ## Stage 4 hybrid retrieval
 
@@ -159,6 +160,47 @@ The cache holds up to four successfully loaded models. Failed loads leave
 the directory available for a retry.
 The CLI comparison reuses a single candidate pool across all four methods.
 See the [hybrid retrieval guide](rag/README.md#stage-4-hybrid-retrieval).
+
+## Stage 5 index generations
+
+`rag/generations.py` coordinates a single writer using a nonblocking
+`flock` under ignored `data/rag/`. The writer ingests approved Git objects,
+builds BM25 from the dense payload map and checks snapshot, corpus hash,
+generation and count. It reuses vectors only after checking the previous
+manifest, ownership, payloads, complete inventory, norms and vector digest.
+The effective E5 input hash and embedding contract determine reuse. Citation
+changes receive current metadata and UUIDs. Deletions disappear from both
+indexes because the new collection contains only current approved chunks.
+
+The writer records staging intent before creating a fresh `shira_gen_<uuid>`
+collection. The collection metadata binds ownership, generation, approved
+snapshot, model revision and corpus fingerprint. After insert-only writes,
+the writer checks the stored vectors against the submitted values and records
+their digest. It verifies the manifest on disk and atomically replaces
+`active.json` in the same directory. A failed build leaves the previous
+pointer usable. A missing pointer with remaining records fails closed.
+The pointer checksum detects accidental loss of retained IDs. The store
+rejects symlinked generation records, directories and writer locks.
+
+A reader resolves one published manifest and reconstructs its approved corpus
+from pinned Git objects. It checks the manifest digest and current exclusion
+policy. Dense and hybrid pins verify the collection and vector fingerprint.
+The pin starts the existing 30-second verification window. A subsequent full
+scan rechecks the fingerprint as well as vector validity.
+Hybrid retrieval requires matching generation IDs as well as corpus identity.
+Both branches, RRF and MiniLM use the same pin even if the writer publishes
+during the request. Sparse-only readers need only Git, the local manifest
+and tokenizers.
+
+Rollback validates a retained generation before switching the pointer.
+Explicit cleanup checks staging ownership and only removes unpublished
+collections. All published collections stay available to existing readers.
+Legacy adoption requires the audited SHA-256 of sorted IDs, payloads and
+vectors before copying the Stage 4 inventory from `shira_dense_v1`.
+This design assumes trusted local files, shared writer
+coordination and immutable published collections. Local atomic replacement
+provides visibility to readers. It provides no distributed transaction or
+power-loss guarantee. See the [generation guide](rag/README.md#stage-5-incremental-indexing).
 
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
