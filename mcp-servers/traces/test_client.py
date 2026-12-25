@@ -1,14 +1,13 @@
 import asyncio
 import json
+from pathlib import Path
+import sys
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 
-PYTHON = "/home/tanmay/shira/mcp-servers/health/.venv/bin/python"
-SERVER_SCRIPT = "/home/tanmay/shira/mcp-servers/traces/server.py"
-
-KNOWN_TRACE_ID = "7b88726f12aadc454c957686e1a3d819"
+SERVER_SCRIPT = Path(__file__).with_name("server.py")
 
 
 def extract_result(result):
@@ -22,10 +21,18 @@ def extract_result(result):
     return json.loads(text)
 
 
+def validate_lookup(trace, trace_id):
+    if trace.get("success") is not True:
+        raise RuntimeError("Trace lookup failed")
+    assert trace["trace_id"] == trace_id
+    assert trace["batch_count"] > 0
+    assert len(trace["batches"]) == trace["batch_count"]
+
+
 async def main():
     server_params = StdioServerParameters(
-        command=PYTHON,
-        args=[SERVER_SCRIPT],
+        command=sys.executable,
+        args=[str(SERVER_SCRIPT)],
         env=None,
     )
 
@@ -56,50 +63,37 @@ async def main():
             services = extract_result(services_result)
 
             print("\nService discovery:")
-            print(json.dumps(services, indent=2))
 
             assert services["success"]
             assert "payments" in services["services"]
 
             # 2. Search recent traces
-            search_result = await session.call_tool(
-                "search_traces",
-                arguments={
-                    "service": "payments",
-                    "limit": 10,
-                    "range_minutes": 60,
-                },
-            )
-            search = extract_result(search_result)
+            for attempt in range(3):
+                search_result = await session.call_tool(
+                    "search_traces",
+                    arguments={"service": "payments", "limit": 10, "range_minutes": 60},
+                )
+                search = extract_result(search_result)
+                assert search["success"]
+                assert search["service_filter"] == "payments"
+                assert search["result_count"] == len(search["traces"])
+                if search["traces"]:
+                    break
+                if attempt < 2:
+                    await asyncio.sleep(1)
+            if not search["traces"]:
+                raise RuntimeError("No recent payment traces available for lookup")
+            print("Trace search count:", search["result_count"])
 
-            print("\nTrace search:")
-            print(json.dumps(search, indent=2))
-
-            assert search["success"]
-            assert search["service_filter"] == "payments"
-
-            # 3. Retrieve a known trace
+            # 3. Retrieve a current trace returned by this search.
+            trace_id = search["traces"][0]["trace_id"]
             trace_result = await session.call_tool(
                 "get_trace_by_id",
-                arguments={"trace_id": KNOWN_TRACE_ID},
+                arguments={"trace_id": trace_id},
             )
             trace = extract_result(trace_result)
-
-            print("\nTrace retrieval:")
-            print(
-                json.dumps(
-                    {
-                        "success": trace["success"],
-                        "trace_id": trace["trace_id"],
-                        "batch_count": trace["batch_count"],
-                    },
-                    indent=2,
-                )
-            )
-
-            assert trace["success"]
-            assert trace["trace_id"] == KNOWN_TRACE_ID
-            assert trace["batch_count"] > 0
+            validate_lookup(trace, trace_id)
+            print("Trace retrieval batches:", trace["batch_count"])
 
             print("\nAll Traces MCP integration checks passed.")
 
