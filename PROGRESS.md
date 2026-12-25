@@ -8,6 +8,7 @@ The initial handoff came from the owner and the original workbook. The workbook'
 - Stage 1 was pushed at `0b3cda5`, Stage 2 at `884ad1b` and Stage 3 at `dc456cc`.
 - Retrieval Stage 4 was pushed at `004cef3`. Stage 5 incremental indexing passed final pre-commit verification.
 - Stage 5 was pushed at `89ec8b0`. Stage 6 retrieval evaluation passed final verification.
+- RAG Stage 6 was pushed at `df739e0`. Investigation Agent Stage 1 passed the owner-run live checks and local regression verification.
 - Detection evaluation has a trial runner and evaluation tools for latency and HTTP 500. Full fault coverage and live detection-time verification remain open.
 
 ## Owner-reported implementation
@@ -504,6 +505,65 @@ the full ID, payload and vector fingerprint
 No experiment containers, volumes or fixture collections remained.
 The reports are in ignored `data/rag-evaluation/`. Production continues
 to use the legacy collection.
+
+## Investigation Agent Stage 1
+
+The starting checkpoint was `df739e0a5239d8f4c895e7267bf6d6815b844013`
+with 92 reachable commits and synchronized main branches. The new
+`agent/` package implements a provider-neutral async session, ChatGroq,
+Pydantic validation, native tool requests, local accounting, bounded
+retries, deterministic mock and replay, and OpenTelemetry instrumentation.
+The [agent guide](agent/README.md) describes the API and verification commands.
+
+The isolated Python 3.12.16 environment passed the dependency check with
+all ten direct pins matched across 47 installed packages. The existing
+RAG environment passed with 13 pins and 80 packages. The WSL offline agent
+suite passed **98 tests** with socket and DNS access blocked. The 20 added
+cases cover component reservations, overages, cancellation during backoff,
+HTTP error usage and wrong text responses. A previous sandbox run stalled
+and was interrupted. The real LangChain and Groq SDK request path was
+exercised with synthetic HTTP responses.
+
+The owner executed `agent/.venv/bin/python -m agent.smoke --live` on
+`openai/gpt-oss-120b`. Text and strict JSON finished with `stop`, and
+the validated tool request finished with `tool_calls`. The three successful
+requests used 382 prompt and 188 completion tokens, 570 total. The 133
+reasoning tokens were included in completion usage. Reported latency
+totaled 1,558.5 ms, averaging 519.5 ms. Codex made zero live requests.
+The [agent guide](agent/README.md) records individual probes and headers.
+Billing status and account-wide limits remain unverified.
+
+The final review corrected undercharging when either input or output
+usage was missing and preserved valid usage from HTTP failures. The new
+text assertion checks the requested word. The original live text probe
+verified a nonempty completion. The correction changes only the local
+assertion, leaving the successful wire format and structured and tool
+validation intact. The 32,000-token ceiling remains configurable. The
+three-to-five-call illustration of 9,216–15,360 tokens is an estimate.
+
+Tempo returned 404 for the fixed trace ID and 200 for a recent trace.
+The prior client accessed `batch_count` on the error response. The
+server's bare service parameter also returned mixed services, and
+shortened Tempo IDs failed the 32-character lookup validator. The
+server now uses `tags=service.name=payments` for payment searches and
+restores leading zeroes. The client selects a current trace and checks
+success before reading batch counts. Tempo readiness reached 200 after
+startup. The live smoke found ten traces and retrieved one batch.
+The configured retention is 24 hours. The exact reason for the old
+trace's absence is unknown.
+
+All **253 RAG tests** passed with live local integration and production
+writes blocked. Five MCP server suites and the Code integration passed
+**146 tests** and 41 subtests. The other four client scripts passed.
+Health MCP returned 200 for all four services in a separate check.
+Nine evaluation unit modules passed **35 tests** and 16 subtests. The
+original collection retained 125 approved points with fingerprint
+`1194f3b7358ecc2d35cc85c49569874f2e44e60d6e9d49d127def6455ce94351`.
+The two untracked planning files retained their starting hashes.
+
+The agent workflow, tool execution, hypothesis testing and checkpointing
+remain pending. Stage 1 is ready for Stage 2 planning, with evidence
+permissions and tool authorization still to be defined.
 
 ## First-session read-only reconciliation
 1. Read all four context files.
