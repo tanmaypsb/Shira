@@ -5,6 +5,7 @@ documents. The Stage 1 commands inspect the corpus and print counts and exclusio
 reasons. Stage 2 adds local E5 embeddings, a persistent Qdrant collection and a
 LangChain dense retriever. Stage 3 adds local BM25 and side-by-side search.
 Stage 4 adds reciprocal rank fusion and optional local MiniLM reranking.
+Stage 5 adds incremental updates and atomic local publication of index generations.
 
 ## Corpus policy
 
@@ -106,14 +107,10 @@ rendered prefixes shift source columns. Additions and deletions can have only
 one side. A rename is represented as a removal and addition where each path
 is independently eligible. Document IDs identify revision-specific slices.
 
-For future incremental indexing, use `(repo_id, source_type, path)` as the logical
-file identity, adding `incident_id` for reports and the commit ID for historical
-sources. Track the approved blob and chunker version for each source. The chunk
-UUID includes the revision and coordinates, so moving a slice or advancing the
-snapshot changes its citation ID. Use the SHA-256 of the final rendered embedding
-input plus model revision and preprocessing version for vector reuse. The existing
-`content_sha256` covers the original chunk text. A future manifest must replace
-obsolete citation IDs and remove deleted sources from both indexes.
+The chunk UUID includes the revision and coordinates. Moving a slice or advancing
+the snapshot can change that UUID even when its `content_sha256` is unchanged.
+Stage 5 retains the new citation and checks the effective E5 input separately
+before reusing a vector.
 
 ## Stage 2 local dense retrieval
 
@@ -206,7 +203,7 @@ Run the complete suite after building the collection with the live service and m
 ```bash
 SHIRA_RAG_INTEGRATION=1 HF_HUB_OFFLINE=1 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 \
   rag/.venv/bin/python -m pytest -q rag/tests
-uv pip check --python rag/.venv/bin/python
+pip --python rag/.venv/bin/python check
 ```
 
 The integration test checks the approved payloads, vector norms, repeat builds,
@@ -406,3 +403,72 @@ documents = hybrid.invoke("GET /orders 422")
 The Stage 2 live test command also runs the Stage 4 integration test when
 both models are available. See [Stage 4 diagnostics](../PROGRESS.md#rag-stage-4)
 for measured CPU latency, memory and ranking changes.
+
+## Stage 5 incremental indexing
+
+Use the existing CPU environment, local assets and running Qdrant profile.
+Inspect the approved policy first. Each update reads the exact Git objects in
+that policy. A working-tree edit or new commit grants no source approval.
+
+```bash
+python -m rag --show-policy
+python -m rag generation-status
+python -m rag update --adopt
+python -m rag update
+python -m rag search "GET /orders 422" --method rerank
+python -m rag rebuild
+python -m rag rollback GENERATION_ID
+python -m rag cleanup ABANDONED_ID
+```
+
+Choose one initial command. `update --adopt` copies verified vectors from
+`shira_dense_v1` into a new collection when the approval, model, payloads
+and inventory match. Adoption also checks the audited Stage 4 SHA-256 over
+sorted point IDs, payloads and vectors. A mismatch stops adoption before any
+write. Plain `update` starts with fresh embeddings if there is no
+active generation. `rebuild` always computes one embedding per distinct input.
+Use it if the active vectors fail verification. `build` and `status` still
+address the legacy collection. Searches use the active generation when present.
+
+The ignored `data/rag/` directory holds the writer lock, one versioned JSON
+manifest per generation and `active.json`. The pointer lists published UUIDs
+and the SHA-256 of each manifest. A checksum protects the pointer against
+accidental edits, including loss of retained generation IDs. A manifest records the approved snapshot,
+blobs, paths and ranges, history approvals, exclusion fingerprint, chunk IDs,
+content hashes, citations, effective input hashes, model contract, tokenizer
+and chunk limits, lexical defaults, collection metadata, expected count and
+stored vector digest. It contains no chunk bodies, model weights or held-out
+terms. BM25 is rebuilt in memory from the same approved payloads. Query-time
+ranking options remain configurable. Supply the generation's token limits for
+search if they differ from the defaults.
+
+Updates report `unchanged`, `added`, `modified`, `metadata_only` and `deleted`.
+Matching uses UUID, then exact input hash, then logical location. `moved` is a
+subset of metadata-only changes. With identical text in several locations,
+the pairing is deterministic and describes a best-effort move. Reuse depends
+on the SHA-256 of the exact `passage: ` input and matching model, tokenizer,
+normalization, dimension and embedding budget. `embedded` counts unique inputs
+sent to E5. `reused` includes repeated inputs within the new generation.
+A verified no-change update writes no points or new generation.
+
+Use `generation-status` to check the active collection and list published and
+abandoned IDs. Rollback rechecks the target's Git objects, exclusions,
+configuration, payloads and vectors before switching the pointer. Cleanup
+accepts only an unpublished ID with a matching staging record, ownership and
+payloads. Published generations remain available to readers and for rollback.
+Keep their Git objects, manifests and collections together.
+
+Python callers can use `GenerationStore(client, corpus, budget).pin()` once per
+request and pass its `dense` and `sparse` indexes to `HybridRetriever`. Reuse
+that pin through reranking. A new pin verifies the full vector digest and
+reconstructs BM25. Dense search reuses that verification within the existing
+30-second window, still checking all payloads and returned vectors. After
+expiry it rechecks the digest. Sparse-only search reads the same approved snapshot without
+opening Qdrant or loading E5. A long-lived pin continues to use its original
+generation. Use a trusted local WSL filesystem with working `flock` and
+atomic rename. All writers must share the same directory and Qdrant instance.
+External collection edits, multi-host coordination and power-loss recovery
+are outside these guarantees.
+
+The live tests verify the adoption fingerprint without copying the original
+collection. Only synthetic fixtures create and remove isolated collections.
