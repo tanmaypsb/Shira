@@ -1,7 +1,10 @@
 """Dense Qdrant index for one immutable, approved Shira corpus."""
 
 from dataclasses import dataclass
+from hashlib import sha256
+import json
 from time import monotonic
+from uuid import UUID
 
 from langchain_core.documents import Document
 from qdrant_client import QdrantClient, models
@@ -36,14 +39,17 @@ class Inventory:
 class DenseIndex:
     """Only create or fill the matching collection. No deletion or replacement path."""
 
-    def __init__(self, client: QdrantClient, corpus: GitCorpus, budget: TokenBudget, *, _test_only=False):
+    def __init__(self, client: QdrantClient, corpus: GitCorpus, budget: TokenBudget, *,
+                 _test_only=False, _generation=None):
         if _test_only and isinstance(client, QdrantClient):
             raise ValueError("Synthetic indexing requires a database double")
         self.client = client
         self._collection = "shira_dense_test" if _test_only else COLLECTION
+        self.generation = _generation
         self._model_identity = TEST_IDENTITY if _test_only else (MODEL, REVISION)
         self._limits = budget.limits
         self._verified_at: float | None = None
+        self._vector_digest: str | None = None
         self.payloads = approved_payloads(approved_documents(corpus, budget))
         self._identity = {
             "owner": "shira-test" if _test_only else "shira", "schema": 1,
@@ -51,6 +57,11 @@ class DenseIndex:
             "model": self._model_identity[0], "model_revision": self._model_identity[1],
             "corpus_sha256": corpus_fingerprint(self.payloads),
         }
+        if _generation is not None:
+            if UUID(_generation).hex != _generation:
+                raise ValueError("Invalid generation ID")
+            self._collection = f"shira_gen_{_generation}"
+            self._identity.update(schema=2, generation=_generation)
 
     @property
     def corpus_identity(self) -> tuple[str, str]:
@@ -81,8 +92,10 @@ class DenseIndex:
             raise IndexErrorState("Existing collection has incompatible ownership, corpus or vector settings")
         return info
 
-    def _existing_ids(self, *, check_vectors: bool = True) -> Inventory:
+    def _existing_ids(self, *, check_vectors: bool = True, vectors=None) -> Inventory:
         inventory = Inventory(set(), set())
+        if check_vectors and self._vector_digest is not None and vectors is None:
+            vectors = {}
         offset = None
         while True:
             records, offset = self.client.scroll(
@@ -98,7 +111,14 @@ class DenseIndex:
                         validate_vector(getattr(record, "vector", None))
                     except (ValueError, TypeError, OverflowError):
                         inventory.invalid.add(record.id)
+                    else:
+                        if vectors is not None:
+                            vectors[record.id] = record.vector
             if offset is None:
+                if check_vectors and self._vector_digest is not None and self._complete(inventory):
+                    encoded = json.dumps(vectors, sort_keys=True, separators=(",", ":"), allow_nan=False)
+                    if sha256(encoded.encode()).hexdigest() != self._vector_digest:
+                        raise IndexErrorState("Generation vector fingerprint mismatch")
                 return inventory
 
     def _complete(self, inventory: Inventory) -> bool:
@@ -122,17 +142,57 @@ class DenseIndex:
             "indexed_vectors_count": info.indexed_vectors_count if info else None,
         }
 
+    def verified_vectors(self, *, expected_digest=None) -> dict[str, list[float]]:
+        """Return vectors only after verifying ownership and the complete inventory."""
+        self._verified_at = None
+        if expected_digest is not None:
+            if self.generation is None or self._vector_digest not in (None, expected_digest):
+                raise IndexErrorState("Invalid generation vector identity")
+            self._vector_digest = expected_digest
+        vectors = {}
+        if self._info() is None or not self._complete(self._existing_ids(vectors=vectors)):
+            raise IndexErrorState("Incomplete or invalid collection")
+        self._verified_at = monotonic()
+        return vectors
+
+    def _create(self) -> None:
+        self.client.create_collection(
+            self._collection, vectors_config=models.VectorParams(size=DIMENSIONS, distance=models.Distance.COSINE),
+            hnsw_config=models.HnswConfigDiff(m=HNSW_M, ef_construct=HNSW_EF),
+            metadata=self._identity.copy(),
+        )
+        if self._info() is None:
+            raise IndexErrorState("Qdrant did not create the collection")
+
+    def _insert(self, keys, by_id) -> None:
+        points = [
+            models.PointStruct(id=key, vector=by_id[key], payload=self.payloads[key])
+            for key in keys
+        ]
+        self.client.upsert(
+            self._collection, points=points, wait=True, update_mode=models.UpdateMode.INSERT_ONLY,
+        )
+
+    def _populate_generation(self, vectors: dict) -> dict:
+        if self.generation is None or self._info() is not None:
+            raise IndexErrorState("Expected a fresh generation collection")
+        if vectors.keys() != self.payloads.keys():
+            raise IndexErrorState("Generation vector IDs do not match the approved corpus")
+        for vector in vectors.values():
+            validate_vector(vector)
+        self._create()
+        if self._existing_ids().present:
+            raise IndexErrorState("New collection is not empty")
+        self._insert(self.payloads, vectors)
+        return self.verified_vectors()
+
     def build(self, embeddings: E5Embeddings, *, repair_invalid: bool = False) -> dict:
+        if self.generation is not None:
+            raise IndexErrorState("Generation collections are immutable")
         self.require_model(embeddings)
         self._verified_at = None
         if self._info() is None:
-            self.client.create_collection(
-                self._collection, vectors_config=models.VectorParams(size=DIMENSIONS, distance=models.Distance.COSINE),
-                hnsw_config=models.HnswConfigDiff(m=HNSW_M, ef_construct=HNSW_EF),
-                metadata=self._identity.copy(),
-            )
-            if self._info() is None:
-                raise IndexErrorState("Qdrant did not create the collection")
+            self._create()
         inventory = self._existing_ids()
         if inventory.invalid and not repair_invalid:
             raise IndexErrorState("Invalid stored vectors. Inspect status and explicitly request --repair-invalid.")
@@ -148,13 +208,7 @@ class DenseIndex:
             if self._info() is None or self._existing_ids() != inventory:
                 raise IndexErrorState("Collection changed during inference. Inspect status before retrying.")
             if missing:
-                points = [
-                    models.PointStruct(id=key, vector=by_id[key], payload=self.payloads[key])
-                    for key in missing
-                ]
-                self.client.upsert(
-                    self._collection, points=points, wait=True, update_mode=models.UpdateMode.INSERT_ONLY,
-                )
+                self._insert(missing, by_id)
             for key in repairs:
                 # A conditional vector-only update never replaces a payload.
                 self.client.update_vectors(
