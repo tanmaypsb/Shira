@@ -16,12 +16,16 @@ from pydantic import Field, model_validator
 
 from ..budget import estimate
 from ..config import Settings
-from ..contracts import Error, LLMError, Provider, Reply, Usage, _unique
+from ..contracts import Error, LLMError, Provider, ProviderDiagnostic, Reply, Usage, _unique
 from ..groq import GroqProvider
 from ..llm import LLM
 from ..offline import MockProvider, fingerprint
-from .collection import CaptureInput, Collector, Ledger, Transport, from_capture
-from .contracts import BoundaryError, Diagnosis, Digest, EvidenceId, Incident, IncidentId, OperationalFailure, Record
+from .authorization import authorize
+from .collection import (CaptureInput, Collector, Ledger, MCPInput, PilotInput, Transport,
+                         from_capture, from_mcp, from_pilot)
+from .contracts import (BoundaryError, Diagnosis, Digest, Evidence, EvidenceId, Incident, IncidentId,
+                        Limits, OperationalFailure, Record)
+from .validation import _supports_observation
 from .worker import prepare
 
 SETTINGS = Settings(max_attempts=1, max_retries=0, max_completion_tokens=1024, max_tokens=13_024)
@@ -34,6 +38,62 @@ _FILES = (
     "rag/__init__.py", "rag/policy.py",
 )
 Rejection = Literal["invalid_citation", "unsupported_cause", "unsupported_observation", "invalid_diagnosis"]
+
+
+class Pin(Record):
+    incident_id: IncidentId
+    evidence_sha256: Digest
+    request_sha256: Digest
+
+
+# One approved experiment, bound to the completed Smoke 4 handoff.
+EXPERIMENT_VERSION = "smoke4-4096-v1"
+EXPERIMENT_WIRE_SHA256 = "647e224f34db0b77efbd8708b44ebea00641b8ac4fa83d9df71ba26e43bf9360"
+EXPERIMENT_PIN = Pin(
+    incident_id="e78db9f28b0f46128d2226a73a89e5c9",
+    evidence_sha256="e9932c95881201afa25c8fe944bfa7ea6cabe693d2dcb58f96ad5d0cbd59f7f1",
+    request_sha256="9efae5fa28b03e625efbd3ec99462d9470f77ca433db9ffe73fd1182267bcabe",
+)
+EXPERIMENT_SETTINGS = Settings.model_validate({
+    **SETTINGS.model_dump(), "max_completion_tokens": 4096, "max_tokens": 13_049,
+})
+PILOT_VERSION = "baseline-pilot-v1"
+PILOT_SETTINGS = Settings.model_validate({
+    **EXPERIMENT_SETTINGS.model_dump(), "max_tokens": Limits().max_input_estimate + 4096,
+})
+
+
+class ObservationDiagnostic(Record):
+    category: Literal["unsupported_observation"] = "unsupported_observation"
+    observable: Literal["http_error", "latency", "health_failure"]
+    http_status: int | None = Field(ge=400, le=599)
+    unsupported_refs: tuple[EvidenceId, ...] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def check_fields(self):
+        if (self.observable == "http_error") != (self.http_status is not None):
+            raise ValueError("Inconsistent symptom")
+        if len(set(self.unsupported_refs)) != len(self.unsupported_refs):
+            raise ValueError("Repeated citation")
+        return self
+
+
+class DiagnosticUnavailable(Record):
+    category: Literal["diagnostic_unavailable"] = "diagnostic_unavailable"
+
+
+def _observation_diagnostic(incident: Incident, records: tuple[Evidence, ...], diagnosis: Diagnosis):
+    """Project only unsupported, observed IDs from the exact disclosed tuple after rejection."""
+    claim = Diagnosis.parse(diagnosis)
+    by_id = {r.evidence_id: r for r in authorize(incident, records) if r.status == "observed"}
+    if claim.outcome != "diagnosed" or claim.service != incident.service:
+        raise BoundaryError("Invalid diagnostic scope")
+    if any(ref not in by_id for ref in claim.observation_refs + claim.cause_refs):
+        raise BoundaryError("Invalid diagnostic reference")
+    unsupported = tuple(by_id[ref].evidence_id for ref in claim.observation_refs
+                        if not _supports_observation(incident, claim, by_id[ref]))
+    return ObservationDiagnostic(observable=claim.observable, http_status=claim.http_status,
+                                 unsupported_refs=unsupported)
 
 
 class Measurements(Record):
@@ -62,6 +122,7 @@ class Investigation(Record):
     diagnosis: Diagnosis | None
     failure: OperationalFailure | None
     rejection: Rejection | None
+    diagnostic: ObservationDiagnostic | DiagnosticUnavailable | ProviderDiagnostic | None = None
     request_sha256: Digest | None
     measurements: Measurements
     citations: dict[EvidenceId, tuple[EvidenceId, ...]]
@@ -75,6 +136,11 @@ class Investigation(Record):
             raise ValueError("Invalid diagnosis result")
         if self.rejection and (not self.failure or self.failure.category != "validation"):
             raise ValueError("Invalid rejection")
+        if isinstance(self.diagnostic, ProviderDiagnostic):
+            if not self.failure or self.failure.category != "provider":
+                raise ValueError("Diagnostic outside provider failure")
+        elif self.diagnostic is not None and self.rejection != "unsupported_observation":
+            raise ValueError("Diagnostic outside observation rejection")
         return self
 
 
@@ -149,28 +215,45 @@ async def _validate(process, diagnosis):
     return outcome.decode().strip()
 
 
-async def investigate(incident: Incident, source: CaptureInput | Transport, provider: Provider) -> Investigation:
+async def investigate(incident: Incident, source: CaptureInput | MCPInput | PilotInput | Transport, provider: Provider,
+                      *, experiment: str | None = None) -> Investigation:
     """Trusted host entry point. A failure cannot return a diagnosis or raw provider text."""
     started = monotonic()
     ledger = Ledger()
     session = None
-    incident_id = request_hash = diagnosis = rejection = None
+    incident_id = request_hash = diagnosis = rejection = diagnostic = None
     collection_ms = provider_ms = estimated = None
     timed_out = False
     stage = "authorization"
     failure = None
+    settings = SETTINGS
     try:
         async with asyncio.timeout(DEADLINE):
             incident = Incident.parse(incident)
             incident_id = incident.incident_id
-            if isinstance(provider, GroqProvider) and (not provider.baseline or provider.settings != SETTINGS):
-                raise BoundaryError("Unbounded provider")
-            session = LLM(provider, SETTINGS)
+            if type(source) is PilotInput:
+                if experiment is not None or incident_id == EXPERIMENT_PIN.incident_id:
+                    raise BoundaryError("Unapproved pilot case")
+                settings = PILOT_SETTINGS
+            elif experiment is not None:
+                if (experiment != EXPERIMENT_VERSION or type(source) is not MCPInput
+                        or incident_id != EXPERIMENT_PIN.incident_id or source.sha256 != EXPERIMENT_PIN.evidence_sha256):
+                    raise BoundaryError("Unapproved experiment")
+                settings = EXPERIMENT_SETTINGS
+            if isinstance(provider, GroqProvider):
+                expected_wire = EXPERIMENT_WIRE_SHA256 if experiment else None
+                if not provider.baseline or provider.settings != settings or provider.wire_sha256 != expected_wire:
+                    raise BoundaryError("Unbounded provider")
+            session = LLM(provider, settings)
             stage = "collection"
             collect_start = monotonic()
             try:
                 if type(source) is CaptureInput:
                     records = from_capture(incident, source, ledger)
+                elif type(source) is MCPInput:
+                    records = from_mcp(incident, source, ledger)
+                elif type(source) is PilotInput:
+                    records = from_pilot(incident, source, ledger)
                 else:
                     records = await Collector(incident, source, ledger).collect()
             finally:
@@ -179,6 +262,11 @@ async def investigate(incident: Incident, source: CaptureInput | Transport, prov
             request = prepare(incident, records)
             estimated = estimate(request)
             request_hash = fingerprint(request)
+            if type(source) is PilotInput and (request_hash != source.request_sha256
+                    or estimated + settings.max_completion_tokens != source.reservation):
+                raise BoundaryError("Changed pilot request")
+            if experiment is not None and request_hash != EXPERIMENT_PIN.request_sha256:
+                raise BoundaryError("Changed experimental request")
             stage = "authorization"
             async with _worker(incident, records, request_hash) as process:
                 stage = "provider"
@@ -192,6 +280,11 @@ async def investigate(incident: Incident, source: CaptureInput | Transport, prov
                     raise BoundaryError("Invalid structured response")
                 rejection = await _validate(process, response.content)
                 if rejection:
+                    if rejection == "unsupported_observation":
+                        try:
+                            diagnostic = _observation_diagnostic(incident, records, response.content)
+                        except Exception:
+                            diagnostic = DiagnosticUnavailable()
                     raise BoundaryError("Diagnosis rejected")
                 diagnosis = response.content
     except TimeoutError:
@@ -200,6 +293,8 @@ async def investigate(incident: Incident, source: CaptureInput | Transport, prov
     except LLMError as exc:
         timed_out = exc.category == Error.TIMEOUT
         failure = {Error.BUDGET: "budget", Error.VALIDATION: "validation"}.get(exc.category, stage)
+        if failure == "provider":
+            diagnostic = exc.diagnostic or ProviderDiagnostic.from_error(exc, "unknown")
     except Exception:
         failure = stage
     elapsed = (monotonic() - started) * 1000
@@ -209,9 +304,13 @@ async def investigate(incident: Incident, source: CaptureInput | Transport, prov
         diagnosis = None
     attempts = session.budget.totals.attempts if session else 0
     usage = session.last_usage if session else None
-    if usage and ((usage.prompt or 0) > 12000 or (usage.completion or 0) > SETTINGS.max_completion_tokens
-                  or (usage.total or 0) > SETTINGS.max_tokens):
+    if usage and ((usage.prompt or 0) > 12000 or (usage.completion or 0) > settings.max_completion_tokens
+                  or (usage.total or 0) > settings.max_tokens):
         failure, diagnosis, rejection = "budget", None, None
+    if failure == "provider":
+        diagnostic = diagnostic or ProviderDiagnostic(category="unknown", stage="unknown")
+    elif rejection != "unsupported_observation":
+        diagnostic = None
     measurements = Measurements(
         elapsed_ms=elapsed, collection_ms=collection_ms, provider_ms=provider_ms,
         attempted_calls=ledger.attempted, successful_calls=ledger.successful, outcomes=tuple(ledger.outcomes),
@@ -220,7 +319,8 @@ async def investigate(incident: Incident, source: CaptureInput | Transport, prov
     )
     return Investigation(incident_id=incident_id, diagnosis=diagnosis,
                          failure=OperationalFailure(category=failure) if failure else None,
-                         rejection=rejection, request_sha256=request_hash, measurements=measurements,
+                         rejection=rejection, diagnostic=diagnostic,
+                         request_sha256=request_hash, measurements=measurements,
                          citations=ledger.citations)
 
 
