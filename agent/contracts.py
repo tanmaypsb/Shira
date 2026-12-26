@@ -13,16 +13,22 @@ class Error(StrEnum):
     AUTHENTICATION = "authentication"
     PERMISSION = "permission"
     INVALID_REQUEST = "invalid_request"
+    STRUCTURED_OUTPUT = "structured_output_failed"
     UNSUPPORTED = "unsupported"
     RATE_LIMIT = "rate_limit"
     QUOTA = "quota_exhausted"
     TIMEOUT = "timeout"
     TEMPORARY = "temporary"
     MALFORMED = "malformed"
+    TOKEN_LIMIT = "token_limit"
     VALIDATION = "validation"
     BUDGET = "budget_exhausted"
     REPLAY_MISMATCH = "replay_mismatch"
     REPLAY_EXHAUSTED = "replay_exhausted"
+
+    @property
+    def retryable(self) -> bool:
+        return self in (Error.RATE_LIMIT, Error.TEMPORARY, Error.TIMEOUT)
 
 
 class LLMError(Exception):
@@ -31,11 +37,38 @@ class LLMError(Exception):
         self.category = category
         self.retry_after = retry_after
         self.usage: Usage | None = None
+        self.diagnostic: ProviderDiagnostic | None = None
 
 
 class Schema(BaseModel):
     """Base for caller-owned structured outputs and tool arguments."""
     model_config = ConfigDict(strict=True, extra="forbid", hide_input_in_errors=True)
+
+
+ProviderCode = Literal["insufficient_quota", "quota_exceeded", "billing_hard_limit_reached",
+                       "unsupported_parameter", "unsupported_value", "model_not_supported",
+                       "json_validate_failed"]
+
+
+class ProviderDiagnostic(Schema):
+    """Safe failure metadata only. Retryability describes the class, independently of the retry budget."""
+    model_config = ConfigDict(frozen=True, revalidate_instances="always")
+    category: Error | Literal["unknown"]
+    stage: Literal["http_error", "transport", "response_read", "response_guard", "response_validation",
+                   "sdk_normalization", "completion_normalization", "unknown"]
+    retryable: bool | None = None
+    http_status: int | None = Field(default=None, ge=100, le=599)
+    provider_code: ProviderCode | None = None
+    retry_after_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+    @classmethod
+    def from_error(cls, error: LLMError, stage: str, *, http_status=None, provider_code=None):
+        try:
+            return cls(category=error.category, stage=stage, retryable=error.category.retryable,
+                       http_status=http_status, provider_code=provider_code, retry_after_seconds=error.retry_after)
+        except (ValueError, TypeError, OverflowError):
+            # Invalid optional metadata must never obscure the original failure.
+            return cls(category=error.category, stage="unknown", retryable=error.category.retryable)
 
 
 @dataclass(frozen=True, repr=False)
@@ -117,6 +150,7 @@ class Reply(Schema):
     usage: Usage = Field(default_factory=Usage)
     remaining_requests: int | None = Field(default=None, ge=0)
     remaining_tokens: int | None = Field(default=None, ge=0)
+    http_status: int | None = Field(default=None, ge=100, le=599, exclude=True)
 
 
 @dataclass(frozen=True, repr=False)
@@ -166,6 +200,9 @@ def _parse(model: type[Schema], text: str) -> Schema:
 
 
 def normalize(request: Request, reply: Reply, provider: Provider, attempts: int) -> Completion:
+    # Groq explicitly reports a token cutoff via length. Never parse a partial answer.
+    if reply.http_status == 200 and reply.finish == "length":
+        raise LLMError(Error.TOKEN_LIMIT)
     if reply.finish not in ("stop", "tool_calls"):
         raise LLMError(Error.MALFORMED)
     calls = []
