@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from agent.baseline.collection import MAX_CALLS, MAX_REPLY, CaptureInput, Ledger, from_capture
+from agent.baseline.collection import MAX_CALLS, MAX_REPLY, CaptureInput, Ledger, PilotInput, from_capture, from_pilot
 from agent.baseline.contracts import Digest, Incident, Limits, Record
 from agent.baseline.investigator import DEADLINE, SETTINGS, Investigation, investigate
 from agent.baseline.validation import validate_diagnosis
@@ -39,13 +39,16 @@ class Report(Record):
     revision: str = Field(pattern=r"^[0-9a-f]{40}$")
     implementation_sha256: Digest
     configuration: Configuration
-    provider: Literal["mock", "replay"]
-    model: Literal["synthetic-v1"]
+    provider: Literal["mock", "replay", "groq"]
+    model: Literal["synthetic-v1", "openai/gpt-oss-120b"]
     results: tuple[Result, ...] = Field(max_length=64)
     summary: Summary
 
     @model_validator(mode="after")
     def check_integrity(self):
+        if (self.provider == "groq") != (self.model == "openai/gpt-oss-120b") or (
+                (self.plan.kind == "pilot") != (self.provider == "groq")):
+            raise ValueError("Inconsistent provider")
         if tuple(r.case for r in self.results) != self.plan.cases or summarize(self.results) != self.summary:
             raise ValueError("Unmatched case order or totals")
         return self
@@ -109,7 +112,7 @@ def _judgment(root: Path, case: Case, kind: str):
         raise ValueError("Judgment digest mismatch")
     truth = Expected.model_validate_json(raw, strict=True)
     if ((truth.case_id, truth.incident_id, truth.input_sha256) != (case.case_id, case.incident_id, case.input_sha256)
-            or (kind == "capture" and truth.causal_basis != "none")
+            or (kind in ("capture", "pilot") and truth.causal_basis != "none")
             or (kind == "synthetic" and truth.causal_basis == "independent")):
         raise ValueError("Ineligible judgment")
     return truth
@@ -121,9 +124,9 @@ def _verify(result, incident, source):
     if result.incident_id != incident.incident_id:
         raise ValueError("Mismatched execution")
     if result.diagnosis:
-        if type(source) is CaptureInput:
+        if type(source) in (CaptureInput, PilotInput):
             ledger = Ledger()
-            records = from_capture(incident, source, ledger)
+            records = (from_pilot if type(source) is PilotInput else from_capture)(incident, source, ledger)
             if ledger.citations != result.citations:
                 raise ValueError("Mismatched citation map")
         else:
@@ -186,10 +189,9 @@ def _revision():
     return commit, digest.hexdigest()
 
 
-def _publish(directory: Path, report: Report):
+def _write_once(destination: Path, data: bytes):
+    directory = destination.parent
     _directory(directory)
-    destination = directory / (report.plan.run_id + ".json")
-    data = report.model_dump_json().encode()
     if len(data) > 1024*1024:
         raise ValueError("Oversized report")
     with tempfile.NamedTemporaryFile(dir=directory, delete=False) as file:
@@ -208,10 +210,14 @@ def _publish(directory: Path, report: Report):
         os.close(fd)
 
 
+def _publish(directory: Path, report: Report):
+    _write_once(directory / (report.plan.run_id + ".json"), report.model_dump_json().encode())
+
+
 async def evaluate(root: Path, plan: Plan, provider: MockProvider | ReplayProvider) -> Report:
     """Only offline providers are available in B4. No investigator receives a path or truth."""
     plan = Plan.parse(plan)
-    if type(provider) not in (MockProvider, ReplayProvider):
+    if plan.kind == "pilot" or type(provider) not in (MockProvider, ReplayProvider):
         raise ValueError("Offline provider required")
     _directory(root)
     reports = root / "reports"
@@ -234,7 +240,8 @@ async def evaluate(root: Path, plan: Plan, provider: MockProvider | ReplayProvid
 
 def render(report: Report):
     s = report.summary
-    lines = [f"{report.plan.kind} | {report.version} | {report.provider} | engineering only",
+    purpose = "live pilot" if report.provider == "groq" else "engineering only"
+    lines = [f"{report.plan.kind} | {report.version} | {report.provider} | {purpose}",
              f"planned {s.planned} | attempted {s.attempted} | completed {s.completed} | failures {s.operational_failures}",
              f"eligible {s.eligible} | ineligible {s.ineligible} | timeouts {s.timeouts}"]
     for name in ("completion", "failure_rate", "symptom", "health_class", "causal", "synthetic_causal",
