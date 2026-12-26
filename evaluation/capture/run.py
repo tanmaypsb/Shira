@@ -283,7 +283,7 @@ class Capture:
         self.store.events.append({"evidence_id": record.evidence_id, "sources": refs, "backend": backend,
                                   "service": service, "provenance": record.provenance})
 
-    def measure(self):
+    def measure(self, *, before_workload=None, after_workload=None):
         deadline = time.monotonic() + WINDOW_SECONDS
         self.activate(deadline)
         start = now()
@@ -292,7 +292,11 @@ class Capture:
             _, t0, t1, ref = self.read("health", deadline, service=service)
             self.record("direct_health", service, t0, t1, [ref], statuses=(200,))
             before[service] = self.read("metrics", deadline, service=service)
+        if before_workload:
+            before_workload(start, deadline)
         samples = [self.probe("gateway", deadline) for _ in range(REQUESTS)]
+        if after_workload:
+            after_workload(deadline)
         statuses = tuple(s.status for s in samples)
         if len({s.trace_id for s in samples}) != REQUESTS:
             raise CaptureError("duplicate_trace", "rejected")
@@ -329,7 +333,7 @@ class Capture:
         return Handoff.parse(dict(incident=incident, observations=tuple(self.records)))
 
 
-def _run(lab, store, truth, runtime_factory, isolation):
+def _run(lab, store, truth, runtime_factory, isolation, *, capture_factory=Capture):
     manifest = Manifest(incident_id=truth.incident_id, project="b2" + truth.incident_id,
                         engine_id=lab.engine_id, images=lab.images, state="preparing")
     _atomic(store.private / "truth.json", truth.model_dump_json().encode())
@@ -342,7 +346,7 @@ def _run(lab, store, truth, runtime_factory, isolation):
     except BaseException:
         store.save(manifest.model_copy(update={"state": "quarantined", "cleaned": True}))
         raise
-    capture = Capture(runtime, store, truth)
+    capture = capture_factory(runtime, store, truth)
     ready = recovered = cleaned = False
     result = None
     try:
