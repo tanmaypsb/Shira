@@ -8,7 +8,7 @@ from rag.policy import CorpusPolicy
 
 from ..budget import estimate
 from ..contracts import Message, Request
-from .authorization import ReviewedRag, authorize
+from .authorization import DIRECT, ReviewedRag, authorize
 from .contracts import (
     BoundaryError, Count, Diagnosis, Duration, Evidence, EvidenceId, Health, Incident,
     Limits, Log, LogEvent, Method, Metric, Rag, Record, Route, Service, Source, Span, SpanEvent, Status, Summary,
@@ -46,6 +46,7 @@ class CloudSummary(Record):
 
 class CloudEvidence(Record):
     evidence_id: EvidenceId
+    backend: Literal["direct_health", "direct_metrics", "docker_access_log", "tempo_lookup"] | None
     source: Source
     service: Service
     status: Literal["observed", "empty", "unavailable", "rejected", "failed"]
@@ -99,7 +100,8 @@ def disclose(incident: Incident, evidence: tuple[Evidence, ...], *,
     limits = Limits.parse(limits)
     records = authorize(incident, evidence, limits=limits, reviews=reviews)
     projected = tuple(CloudEvidence(
-        evidence_id=e.evidence_id, source=e.source, service=e.service, status=e.status,
+        evidence_id=e.evidence_id, backend=e.operation if e.operation in DIRECT else None,
+        source=e.source, service=e.service, status=e.status,
         start_offset_ms=(e.start - incident.start).total_seconds() * 1000,
         end_offset_ms=(e.end - incident.start).total_seconds() * 1000,
         method=e.method, route=e.route, facts=tuple(_project(fact) for fact in e.facts),
