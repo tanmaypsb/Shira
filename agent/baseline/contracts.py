@@ -188,8 +188,12 @@ class Observation(Window):
             raise ValueError("Inconsistent evidence status or source")
         if (self.route is None) != (self.method is None):
             raise ValueError("Incomplete route")
-        if self.source in ("health", "metrics", "rag") and self.route is not None:
+        if self.source in ("health", "rag") and self.route is not None:
             raise ValueError("Service-wide evidence cannot assert a route")
+        if self.source == "metrics" and self.route is not None and (
+                self.operation, self.service, self.method, self.route
+        ) != ("query_shira_metrics", "gateway", "GET", "/orders"):
+            raise ValueError("Unsupported route metric")
         if self.source in ("health", "metrics") and len(self.facts) > 1 and self.operation != "direct_metrics":
             raise ValueError("One observation per check")
         if any(isinstance(f, Span) and f.duration_ms > (self.end - self.start).total_seconds() * 1000
