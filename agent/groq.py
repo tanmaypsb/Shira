@@ -2,10 +2,12 @@
 
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from hashlib import sha256
 import json
 import logging
 from math import isfinite
 from os import getenv
+from typing import get_args
 
 import groq
 import httpx
@@ -14,7 +16,7 @@ from langchain_groq import ChatGroq
 from langsmith import tracing_context
 
 from .config import Settings, groq_key
-from .contracts import Error, LLMError, RawCall, Reply, Request, Usage, _unique
+from .contracts import Error, LLMError, ProviderCode, ProviderDiagnostic, RawCall, Reply, Request, Usage, _unique
 
 BASE = "https://api.groq.com"
 ROLES = {"system": SystemMessage, "user": HumanMessage, "assistant": AIMessage}
@@ -63,6 +65,8 @@ def _remaining(headers: httpx.Headers, kind: str) -> int | None:
 def _http_error(status: int, headers: httpx.Headers, body: dict) -> LLMError:
     detail = body.get("error") if isinstance(body, dict) else None
     code = detail.get("code") if isinstance(detail, dict) else None
+    if type(code) is not str or code not in get_args(ProviderCode):
+        code = None
     if status == 401:
         category = Error.AUTHENTICATION
     elif status == 403:
@@ -71,6 +75,8 @@ def _http_error(status: int, headers: httpx.Headers, body: dict) -> LLMError:
         category = Error.QUOTA
     elif status == 429:
         category = Error.RATE_LIMIT
+    elif status == 400 and code == "json_validate_failed":
+        category = Error.STRUCTURED_OUTPUT
     elif status in (404, 501) or code in ("unsupported_parameter", "unsupported_value", "model_not_supported"):
         category = Error.UNSUPPORTED
     elif status in (408, 504):
@@ -79,7 +85,10 @@ def _http_error(status: int, headers: httpx.Headers, body: dict) -> LLMError:
         category = Error.TEMPORARY
     else:
         category = Error.INVALID_REQUEST
-    return LLMError(category, retry_after=_retry_after(headers))
+    error = LLMError(category, retry_after=_retry_after(headers))
+    error.diagnostic = ProviderDiagnostic.from_error(
+        error, "http_error", http_status=status if 100 <= status <= 599 else None, provider_code=code)
+    return error
 
 
 def _usage(body: dict) -> Usage:
@@ -105,11 +114,16 @@ def _usage(body: dict) -> Usage:
 class _Exchange:
     """Keep only safe metadata and the exact final text or tool arguments."""
 
-    def __init__(self, settings: Settings, *, baseline=False):
+    def __init__(self, settings: Settings, *, baseline=False, expected=None, wire_sha256=None):
         self.settings = settings
         self.baseline = baseline
+        self.expected = expected
+        self.wire_sha256 = wire_sha256
+        self.sent_bytes = 0
         self.sent = False
         self.failure = None
+        self.http_status = None
+        self.stage = "unknown"
         self.usage = Usage()
         self.reply = None
 
@@ -121,23 +135,47 @@ class _Exchange:
             # Check the serialized SDK envelope before the first outbound byte.
             if len(request.content) > 12 * 1024 or len(request.content) + 320 > 12_000:
                 raise LLMError(Error.BUDGET)
+            if self.expected is not None:
+                body = json.loads(request.content, object_pairs_hook=_unique)
+                if (body.get("messages") != self.expected.payload()["messages"]
+                        or body.get("response_format") != _options(self.expected)["response_format"]
+                        or body.get("model") != self.settings.model
+                        or body.get("max_completion_tokens") != self.settings.max_completion_tokens
+                        or body.get("include_reasoning") is not False
+                        or body.get("reasoning_effort") != self.settings.reasoning_effort
+                        or body.get("temperature") != 0.7 or body.get("n") != 1
+                        or body.get("service_tier") != "on_demand" or body.get("stop") is not None
+                        or "reasoning_format" in body
+                        or "tools" in body or "tool_choice" in body or body.get("stream") is not False):
+                    raise LLMError(Error.INVALID_REQUEST)
             request.headers["accept-encoding"] = "identity"
+        if self.wire_sha256 is not None and sha256(request.content).hexdigest() != self.wire_sha256:
+            raise LLMError(Error.INVALID_REQUEST)
+        self.sent_bytes = len(request.content)
         self.sent = True
 
     async def receive(self, response: httpx.Response):
         # Inspect before the SDK coerces missing counts or repairs tool JSON.
+        self.http_status = response.status_code if 100 <= response.status_code <= 599 else None
+        self.stage = "response_read"
         if self.baseline:
             if response.headers.get("content-encoding", "identity").lower() != "identity":
+                self.stage = "response_guard"
                 raise LLMError(Error.MALFORMED)
             if response.is_stream_consumed:
                 if len(response.content) > 64 * 1024:
+                    self.stage = "response_guard"
                     raise LLMError(Error.MALFORMED)
             else:
                 response.stream = _BoundedStream(response.stream)
         try:
             body = json.loads(await response.aread(), object_pairs_hook=_unique)
+        except LLMError:
+            self.stage = "response_guard"
+            raise
         except (ValueError, RecursionError):
             body = {}
+        self.stage = "response_validation"
         self.usage = _usage(body)
         if response.status_code != 200:
             # HTTP status takes precedence over bad or missing metadata.
@@ -165,12 +203,14 @@ class _Exchange:
                 fn = raw["function"]
                 calls.append(RawCall(id=raw["id"], name=fn["name"], arguments=fn["arguments"]))
             self.reply = Reply(finish=choice["finish_reason"], text=message.get("content"), calls=calls,
+                               http_status=self.http_status,
                                usage=self.usage, remaining_requests=_remaining(response.headers, "requests"),
                                remaining_tokens=_remaining(response.headers, "tokens"))
         except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
             self.failure = LLMError(Error.MALFORMED)
         if self.failure:
             raise self.failure
+        self.stage = "sdk_normalization"
 
 
 def _options(request: Request) -> dict:
@@ -188,17 +228,29 @@ def _options(request: Request) -> dict:
 class GroqProvider:
     name = "groq"
 
-    def __init__(self, settings: Settings, *, baseline=False):
+    def __init__(self, settings: Settings, *, baseline=False, wire_sha256=None):
         self.settings = settings
         self.baseline = baseline
+        self.wire_sha256 = wire_sha256
         self.model = settings.model
         self._key = groq_key()
+        self._exchange = None
+
+    @property
+    def wire_sends(self):
+        return int(self._exchange is not None and self._exchange.sent)
+
+    @property
+    def wire_bytes(self):
+        return self._exchange.sent_bytes if self._exchange else 0
 
     async def attempt(self, request: Request) -> Reply:
         if (any(getenv(k) for k in ("GROQ_CUSTOM_HEADERS", "LANGSMITH_GATEWAY", "GROQ_LOG"))
                 or any(logging.getLogger(k).isEnabledFor(logging.DEBUG) for k in ("groq", "httpx", "httpcore"))):
             raise LLMError(Error.INVALID_REQUEST)
-        exchange = _Exchange(self.settings, baseline=self.baseline)
+        exchange = _Exchange(self.settings, baseline=self.baseline, expected=request if self.baseline else None,
+                             wire_sha256=self.wire_sha256)
+        self._exchange = exchange
         messages = [ROLES[m.role](content=m.content) for m in request.messages]
         try:
             with tracing_context(enabled=False, parent=False), httpx.Client(trust_env=False) as sync:
@@ -231,4 +283,8 @@ class GroqProvider:
         failure = exchange.failure or failure
         safe = LLMError(failure.category, retry_after=failure.retry_after)
         safe.usage = exchange.usage
+        if exchange.stage == "unknown" and safe.category in (Error.TIMEOUT, Error.TEMPORARY):
+            exchange.stage = "transport"
+        safe.diagnostic = failure.diagnostic or ProviderDiagnostic.from_error(
+            safe, exchange.stage, http_status=exchange.http_status)
         raise safe from None
