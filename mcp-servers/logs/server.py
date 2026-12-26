@@ -198,8 +198,17 @@ async def execute_query(
     service: str | None,
     limit: int,
     range_minutes: int,
+    start_ns: int | None = None,
+    end_ns: int | None = None,
 ) -> dict[str, Any]:
-    query_name = validate_query_name(query_name)
+    scoped = start_ns is not None or end_ns is not None
+    if scoped:
+        if (service != "gateway" or query_name != "orders_access" or type(start_ns) is not int
+                or type(end_ns) is not int or not 0 < start_ns < end_ns < 2**63
+                or end_ns - start_ns > 60_000_000_000):
+            raise ValueError("Invalid scoped log window")
+    else:
+        query_name = validate_query_name(query_name)
     service = validate_service(service)
 
     if not 1 <= limit <= settings.max_entries:
@@ -211,7 +220,8 @@ async def execute_query(
             f"range_minutes must be between 1 and {settings.max_range_minutes}"
         )
 
-    query = build_logql(query_name, service)
+    query = ('{project="shira",service="gateway"} |= "GET /orders HTTP/"'
+             if scoped else build_logql(query_name, service))
     context = mcp.get_context()
     lifespan_context = context.request_context.lifespan_context
     client: httpx.AsyncClient = lifespan_context["client"]
@@ -224,6 +234,9 @@ async def execute_query(
         "direction": "backward",
     }
 
+    if scoped:
+        del params["since"]
+        params.update(start=str(start_ns), end=str(end_ns), direction="forward")
     try:
         async with semaphore:
             async with client.stream(
@@ -294,7 +307,7 @@ async def execute_query(
         "success": True,
         "query_name": query_name,
         "service": service or "all",
-        "range_minutes": range_minutes,
+        **({"start_ns": start_ns, "end_ns": end_ns} if scoped else {"range_minutes": range_minutes}),
         "result_count": len(entries),
         "results": entries,
     }
@@ -332,10 +345,12 @@ async def query_shira_logs(
     service: str | None = None,
     limit: int = 20,
     range_minutes: int = 5,
+    start_ns: int | None = None,
+    end_ns: int | None = None,
 ) -> dict[str, Any]:
     """Search recent Shira logs using an approved query and service filter."""
     try:
-        return await execute_query(query_name, service, limit, range_minutes)
+        return await execute_query(query_name, service, limit, range_minutes, start_ns, end_ns)
     except ValueError as exc:
         return {"success": False, "error": str(exc)}
 
