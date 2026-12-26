@@ -697,6 +697,244 @@ The B3 snapshot remained identical. The lab stayed stopped. Before B5,
 verify evidence parity with isolated MCP sources and explicitly authorize
 the live structured request. No pilot or live investigation was run.
 
+## V1 baseline B5 — isolated parity gate
+
+Starting point `def7a4761bfcf693924777c4767223cb85cd6e49`, 151 commits.
+**Gate 1 PASS** for Gateway GET /orders. The private rootless lab ran
+Prometheus 3.5.0, Loki 3.7.0 and the existing B2 stack. Three diagnostic
+attempts were quarantined while resolving Health MCP's JSON text response
+and Tempo's search delay and missing external root marker. All six runs
+recovered and cleaned up. The engine stopped with no incident containers,
+networks or volumes. The three accepted cases matched the direct workload
+on health, ten requests, ten access records, ten linked server pairs and
+mean duration. The independent 5xx rate remained empty in every case.
+
+The offline suite passed 348 tests including 14 new parity checks. The
+existing Metrics, Logs and Traces suites passed 72 tests. The pinned HTTP
+500 case passed B3's isolated worker with a mock reply. An in-memory
+HTTP transport verified a single 8,693-byte Groq request. The 8,732
+provider-neutral input estimate includes the schema and framing.
+
+### B5 compatibility measurement 1 — Gate 2 FAIL
+
+The owner ran the single authorized Groq smoke request with
+`openai/gpt-oss-120b`. It returned a structured response that failed
+evidence validation with `unsupported_observation`. Diagnosis was null.
+The pilot was blocked at this point. The request fingerprint was
+`77fceeaa09936917ce227022bb820bb414dac90eedbe352e5fdd7dc1a2a22b3f`.
+
+| Measurement | Owner-reported result |
+| --- | ---: |
+| Provider attempts / wire sends | 1 / 1 |
+| Wire bytes | 8,693 |
+| Estimated input / completion limit | 8,732 / 1,024 |
+| Reported prompt / completion / total tokens | 2,265 / 942 / 3,207 |
+| Reasoning tokens included in completion | 785 |
+| End-to-end / provider latency | 2,302.9600709996885 / 2,035.275026000818 ms |
+| Timeout | No |
+
+The one-use marker remains in place. The rejected response was not
+retained. Offline review reproduced the original fingerprint and found
+eleven individually sufficient HTTP 500 records. Mixing a supporting
+record with a health or metric citation reproduced the same rejection
+on synthetic inputs. The original rejected fields remain unknown.
+The [offline review](evaluation/baseline/README.md) records a proposed
+prompt clarification. No additional live call or pilot scoring occurred.
+
+### B5 corrective pass — fresh smoke prepared
+
+The owner approved the `baseline-v2` prompt and bounded rejection
+diagnostics. The omission of the individual citation rule is a plausible
+contributor to the first rejection. The exact original claim is unknown.
+The validator and scoring rules remain unchanged. See the
+[offline review](evaluation/baseline/README.md) for the new prompt digest.
+
+The fresh isolated HTTP 500 case matched ten access records and ten
+Gateway–Orders trace pairs. All 15 sealed records and the cloud projection
+passed verification. The new request fingerprint is
+`c64c003181d3059d97148cd34abfedde0050b293ed5c369dc804298d9c2082f7`.
+The input estimate is 8,812. The in-memory HTTP transport observed one
+8,773-byte request. The lab recovered and stopped with no incident
+containers, networks or volumes. The credential was unavailable to the
+session. At preparation time the fresh marker was unused. Gate 2 remained FAIL pending the
+authorized owner-run smoke. No pilot was started.
+
+### B5 compatibility measurement 2 — Gate 2 FAIL
+
+The owner ran the separately authorized `baseline-v2` smoke with
+`openai/gpt-oss-120b`. The request fingerprint was
+`c64c003181d3059d97148cd34abfedde0050b293ed5c369dc804298d9c2082f7`.
+The result remains `failure=provider` with null rejection, diagnostic
+and diagnosis. The cause, HTTP status and provider code are unknown.
+
+| Measurement | Owner-reported result |
+| --- | ---: |
+| Provider attempts / wire sends | 1 / 1 |
+| Wire bytes | 8,773 |
+| Estimated input / completion limit | 8,812 / 1,024 |
+| Reported prompt / completion / total / reasoning tokens | null / null / null / null |
+| End-to-end / provider latency | 2,334.19 / 2,119.37 ms |
+| Timeout | No |
+
+Offline review reproduced both request fingerprints and verified both
+consumed markers. The capture journals and sidecar metadata contain no
+provider failure details. The earlier smoke runner discarded the normalized
+error category. Future reports carry bounded provider diagnostics as
+described in the [baseline README](evaluation/baseline/README.md).
+The second measurement remains unchanged. No live request or pilot
+execution occurred during this review.
+
+### B5 compatibility measurement 3 — Gate 2 FAIL
+
+The owner reported HTTP 400, `invalid_request`, non-retryable in the
+`http_error` stage for the third `baseline-v2` smoke. The consumed case
+had request fingerprint
+`10db988224e7abe7b01833001f92b6e82d378a2c13c788888b4756d0bd3ebbfc`.
+No provider code, live usage or latency figures were supplied for this
+measurement. The offline reconstruction yielded 8,861 wire bytes and
+an 8,900-token input estimate. These are preparation measurements.
+
+All three fingerprints reproduced with the same strict Diagnosis schema
+and inference parameters. The first used the earlier prompt. The second
+and third used `baseline-v2`. The third error body is unavailable.
+The adapter now distinguishes an explicit HTTP 400
+`json_validate_failed` code from an unclassified bad request. This is
+prospective diagnostic coverage. The three original outcomes stand.
+The WSL offline suite passed 400 tests. No new Groq request was made
+during the review.
+
+### B5 compatibility measurement 4 — Gate 2 FAIL
+
+The owner reported HTTP 400 with `json_validate_failed`, classified as
+`structured_output_failed`, and provider latency of 2,316.67 ms.
+The original request fingerprint was
+`9efae5fa28b03e625efbd3ec99462d9470f77ca433db9ffe73fd1182267bcabe`.
+The completion allowance was 1,024. The original marker remains consumed.
+The error code alone cannot establish a token cutoff.
+
+### B5 controlled completion experiment — prepared offline
+
+The owner approved `smoke4-4096-v1` for the exact Smoke 4 handoff.
+Its experiment SHA-256 is
+`63c36bde57da7076a0d7f38d4eeb9f11feead46d7bf3f723cdb129bc9f9aecd4`.
+The 8,953-token estimate plus 4,096 requires 13,049 tokens. The previous
+13,024 ceiling rejected that reservation before any attempt. The owner
+approved the extra 25 tokens for this experiment alone.
+
+The two 8,914-byte HTTP bodies differed only in `max_completion_tokens`.
+The original body SHA-256 was
+`af65217ce16ebb3b2cc088b53e97df8aaa17093d1d5ea90fd1b7b172e671606d`.
+The experimental body SHA-256 is
+`647e224f34db0b77efbd8708b44ebea00641b8ac4fa83d9df71ba26e43bf9360`.
+The transport checks this digest before sending. The isolated mock
+diagnosis passed, and 408 offline tests passed. All four original
+markers remain consumed. The experiment marker is unused. No live
+attempt occurred in this session.
+
+### B5 Gate 2 PASS — owner-executed controlled experiment
+
+The owner reported one attempt and one wire send for `smoke4-4096-v1`
+using `baseline-v2`, `openai/gpt-oss-120b` and the 4,096-token allowance.
+The request, wire and experiment hashes matched the preceding record.
+The experiment marker is now consumed. Offline validation of the four
+citations against the frozen handoff passed. All four earlier failures
+and their original 1,024-token settings remain recorded above.
+
+| Measurement | Owner-reported result |
+| --- | ---: |
+| Input / completion / total tokens | 2,304 / 879 / 3,183 |
+| Reasoning included in completion | 763 |
+| End-to-end latency | 2,210.5514760005462 ms |
+| Provider latency | 2,013.1070499992347 ms |
+| Failure / rejection / diagnostic | null / null / null |
+| Timed out / passed | false / true |
+
+The validated diagnosis was Gateway HTTP 500, cause inconclusive,
+root cause null, missing corroboration and unverified cause.
+The four observation references were `ev_e50378ebd1937d6f`,
+`ev_6fadfaad527d0162`, `ev_d713e13ad56c8fe8` and `ev_b331c016209dd8f1`.
+The successful response used fewer than 1,024 completion tokens.
+The budget hypothesis remains inconclusive.
+
+### B5 pilot freeze — before live authorization
+
+The private evaluator froze 12 fresh isolated MCP captures under
+`baseline-pilot-v1` and `shira-baseline-v1` scoring. All 12 passed
+parity, recovery, cleanup and disclosure checks. One interrupted
+preparation before activation was quarantined after ownership-checked
+cleanup. No smoke cases entered the pilot. The lab stopped with no
+remaining incident resources.
+
+The nine complete cases comprise three healthy, three HTTP 500 and
+three latency workloads. Three additional cases have deliberately
+limited evidence and expect inconclusive results. The holdout is by
+incident, with shared workload families. No causal labels were assigned.
+
+The frozen manifest SHA-256 is
+`fa7763b94e3a8a66d8bdda3642174cbcac8045729f7f43eaeea6bcd370094052`.
+The configuration SHA-256 is
+`c02e15966dbd9db4358000b77947fe6e46898a677d852968a75b5dbd40fa1520`.
+The pilot reserves 140,998 tokens across at most 12 attempts with
+65 seconds between cases. The full offline suite passed 419 tests.
+At freeze time the pilot marker and receipt directories were empty.
+See the [pilot procedure](evaluation/baseline/README.md).
+
+### B5 closed — measured one-call baseline
+
+The owner completed the authorized `baseline-pilot-v1` run with
+`shira-baseline-v1` scoring. The read-only review verified all 12
+markers and receipts, the frozen order, the evidence and judgment
+digests, and the disclosed requests. It revalidated all 26 citations
+in the four accepted diagnoses and independently reproduced the scores.
+
+| Measure | Result |
+| --- | ---: |
+| Planned / attempted / eligible | 12 / 12 / 12 |
+| Completed / operational failures / timeouts | 4 / 8 / 0 |
+| Completion rate / failure rate | 33.33% / 66.67% |
+| Symptom accuracy / health classification | 4/9 / 4/9 |
+| Correct abstention / unsupported cause | 4/9 / 0/12 |
+| Citation validity / evidence support | 5/5 / 4/5 |
+| Genuine causal accuracy | Unavailable, zero independently labeled cases |
+| Provider attempts / wire sends | 12 / 12 |
+| Estimated input tokens | 91,846 |
+| Reported input / completion / total tokens | 23,608 / 11,600 / 35,208 |
+| Reasoning tokens included in completion | 10,215 |
+| End-to-end mean / median | 2,002.19 / 1,859.86 ms |
+| Provider mean / median | 1,822.49 / 1,671.61 ms |
+
+Correct outcomes by family were HTTP 500 **3/3**, latency **1/3**,
+healthy **0/3** and limited evidence **0/3**. All four accepted diagnoses
+were correct. Overall symptom accuracy was 4/9. All four abstention
+credits came from correct symptoms with unresolved causes. None of the
+three limited-evidence cases produced a valid inconclusive diagnosis.
+
+Six generic validation failures have unknown exact causes. The
+`invalid_diagnosis` case reached evidence validation with health and
+metrics only. The retained category cannot identify the exact rule.
+The `unsupported_observation` case cited a real 516.76 ms average for
+the route. The frozen rule required a span over 300 ms, and the limited
+view withheld spans. That case entered both citation denominators with
+a valid reference and unsupported claim. The other seven failures had
+no assessable claim under the scoring rules.
+
+| Frozen identity | SHA-256 |
+| --- | --- |
+| Manifest | `fa7763b94e3a8a66d8bdda3642174cbcac8045729f7f43eaeea6bcd370094052` |
+| Configuration | `c02e15966dbd9db4358000b77947fe6e46898a677d852968a75b5dbd40fa1520` |
+| Prompt | `d1f049f3cffc2f35d4c085a4ab2d7c88eb19c5f4f3fcf71700be0ffc85184e73` |
+| Diagnosis schema | `1d926f16e59b5732423bdd11c7500855db3facca4d2b4f05fda8956100877301` |
+| Evaluated implementation | `fca6daeb48d0c4a885cb9a7e4e2e537772ac08cd6541fe7d1d0a0c8e290ee7c4` |
+| Retained report | `a5316f0b522255c7767c043ac1be71519af5e7a14f727673db89565f2bf2217d` |
+
+The implementation digest covers the evaluator's selected source files,
+including local edits at the starting revision. The owner retains the
+original private artifacts outside Git. The [evaluation guide](evaluation/baseline/README.md)
+describes the custody and reproducibility limits. The held-out incidents
+came from familiar workload families. The pilot provides no estimate of
+generalization to unfamiliar faults. The owner accepted B5 as a measured
+baseline. Further implementation awaits a B6 specification.
+
 ## First-session read-only reconciliation
 1. Read all four context files.
 2. Inspect git status, relevant history and repository layout (avoid secrets and generated data).
