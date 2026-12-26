@@ -273,3 +273,84 @@ envelope, enforce the collection deadline and source-call cap, and
 configure one attempt, zero retries and a 1,024-token completion limit.
 B1 performs no collection or inference. Direct calls to the generic
 LLM and MCP interfaces remain outside this application boundary.
+
+## B3 one-call investigation
+
+Run from the repository root on WSL with the existing agent Python 3.12
+environment and unprivileged Bubblewrap namespaces. The worker needs
+`/usr/bin/bwrap` and the installed Python runtime. A failed isolation
+check blocks inference. The Docker lab can stay stopped.
+
+```bash
+agent/.venv/bin/python -B -m agent.baseline.investigator --demo
+agent/.venv/bin/python -B -m agent.baseline.investigator --offline < "$PINNED_INPUT"
+agent/.venv/bin/python -B -m pytest -q -p no:cacheprovider agent/tests/test_investigator.py
+```
+
+Both commands use **mock responses**. The demo pairs a synthetic HTTP 500
+with an inconclusive cause. For `--offline`, the trusted operator supplies
+one JSON object on stdin containing `incident` (a B1 incident object),
+`capture_json` (the exact UTF-8 B2 export as a JSON string), `sha256`
+(the independently pinned export digest) and `reply` (a mock Diagnosis
+object). Preserve whitespace in the export. A caller-generated hash can
+detect changes but cannot authenticate an export. Use a verified complete
+B2 manifest. The CLI returns JSON with `mode=offline_mock` and exits
+nonzero on failure. The Python entry point is
+`await investigate(incident, capture_or_transport, provider)`.
+
+### Execution sequence
+
+1. The trusted host validates the incident and opens one deadline and
+   one LLM session. A capture read verifies its digest, incident, B2
+   handoff shape and B1 scope. The Gateway view retains health, direct
+   counter delta and mean, access status counts and ten paired spans.
+   Each trace record uses the Gateway citation ID and retains the Orders
+   ID in the local mapping. The 13 records contain 20 trace facts.
+   The direct backend names remain visible. The complete workload must
+   agree across logs and traces. Healthy requires affirmative health,
+   traffic, bounded latency and successful access records across all ten
+   requests. A direct snapshot cannot establish a Prometheus rate.
+2. The alternate host transport accepts only fixed MCP operations.
+   It checks the exact service and arguments before each dispatch.
+   The sequence is health, request count, 5xx rate, average duration,
+   scoped HTTP 5xx logs, trace search and at most ten ordered lookups.
+   Logs and traces require a route. Each lookup consumes a distinct ID
+   from that search. Only complete matching service spans can support
+   HTTP claims. Search summaries are discovery data. Five-minute metric
+   windows must fit the incident, and health uses the actual call time.
+   Relative MCP lookbacks can therefore be ineligible for old incidents.
+   The transport is trusted wiring returning bounded JSON bytes. B3
+   tests it offline with MCP-shaped fixtures. There is no generic MCP
+   client or server discovery. RAG requires B1 review and has no current
+   production cloud approvals.
+3. The broker seals the evidence and constructs the B1 projection. A
+   separate Bubblewrap worker receives only the incident and sealed
+   records through pipes. It runs with private user, PID, network and
+   mount namespaces, a cleared environment, read-only runtime and
+   selected modules. It has no checkout, evaluator directory, Docker
+   socket or external network. The worker independently prepares the
+   request. The host must match its fingerprint before invoking the
+   provider. The host holds credentials and mediates the single send.
+4. The worker validates the structured reply against the same immutable
+   records. Missing, empty, failed, unavailable and rejected observations
+   have distinct outcomes. Invalid claims and provider failures remain
+   operational failures. There is no repair call. These checks establish
+   structural support, with semantic correctness still subject to review.
+
+The limits are 16 attempted evidence calls, 16 disclosed records, 20 facts
+per source, a 12 KiB serialized request, 12,000 estimated input tokens
+including schema and framing, 1,024 completion tokens, one provider
+attempt, zero retries and a 30-second end-to-end deadline. The estimate
+uses UTF-8 bytes plus a framing allowance. It is not a tokenizer count.
+The baseline Groq adapter checks the actual serialized body before sending
+and caps responses at 64 KiB. The SDK has retries and redirects disabled.
+Cancellation propagates and the worker is reaped. Deadlines bound async
+operations. Trusted transports must cooperate with cancellation.
+
+Before B5, verify live MCP evidence parity against the same isolated
+workload, including timestamps, service and route scope, aggregation,
+missing telemetry and trace linkage. Confirm the exact structured request,
+usage, response validation and single-send behavior with explicitly
+authorized live verification. The Stage 1 smoke test covered a different
+schema. B3 makes no live accuracy claim. See the
+[offline evaluator](../evaluation/baseline/README.md).
