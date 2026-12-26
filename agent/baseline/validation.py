@@ -37,6 +37,14 @@ def _supports_observation(incident: Incident, diagnosis: Diagnosis, item: Eviden
 def _healthy(incident: Incident, cited: list[Evidence], records: tuple[Evidence, ...]) -> bool:
     if incident.observed_status is not None and incident.observed_status >= 400:
         return False
+    if any(item.operation == "direct_health" for item in records):
+        # B2 counts the entire isolated workload. Its health probe is instantaneous,
+        # and the complete access log supplies positive status evidence instead of a rate.
+        return ({r.operation for r in cited} >= {"direct_health", "direct_metrics", "docker_access_log"}
+                and all(f.status == 200 for r in records for f in r.facts if isinstance(f, (Health, Log, Span)))
+                and all(0 < f.duration_ms <= SLOW_MS for r in records for f in r.facts if isinstance(f, Span))
+                and all(0 < f.value <= SLOW_MS for r in records for f in r.facts
+                        if isinstance(f, Metric) and f.name == "average_request_duration"))
     checks = set()
     for item in cited:
         if len(item.facts) != 1:
