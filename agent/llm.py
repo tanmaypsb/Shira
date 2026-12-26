@@ -35,6 +35,7 @@ class LLM:
         self.provider = provider
         self.settings = settings
         self.budget = Budget(settings)
+        self.last_usage: Usage | None = None
         self.telemetry = telemetry or Telemetry()
         self.sleep = sleep
 
@@ -72,6 +73,7 @@ class LLM:
                 # A misbehaving adapter must not leak provider diagnostics through the session.
                 failure = LLMError(Error.MALFORMED)
             finally:
+                self.last_usage = usage
                 record_usage(stats, usage)
                 self.budget.reconcile(reserved, usage)
             if failure is None:
