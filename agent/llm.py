@@ -8,12 +8,12 @@ from langsmith import tracing_context
 
 from .budget import Budget
 from .config import Settings
-from .contracts import Completion, Error, LLMError, Provider, Request, Usage, normalize
+from .contracts import Completion, Error, LLMError, Provider, ProviderDiagnostic, Reply, Request, Usage, normalize
 from .telemetry import Telemetry, record_usage
 
 
 def retry_delay(error: LLMError, retry: int, settings: Settings) -> float | None:
-    if error.category not in (Error.RATE_LIMIT, Error.TEMPORARY, Error.TIMEOUT) or retry >= settings.max_retries:
+    if not error.category.retryable or retry >= settings.max_retries:
         return None
     guidance = error.retry_after or 0.0
     if not isfinite(guidance) or guidance < 0 or guidance > settings.max_retry_delay:
@@ -58,6 +58,7 @@ class LLM:
             stats["attempts"] += 1
             usage = Usage()
             failure = None
+            reply = None
             try:
                 async with asyncio.timeout(self.settings.timeout_seconds):
                     reply = await self.provider.attempt(request)
@@ -78,6 +79,9 @@ class LLM:
                 self.budget.reconcile(reserved, usage)
             if failure is None:
                 return result
+            if isinstance(reply, Reply) and failure.category in (Error.MALFORMED, Error.TOKEN_LIMIT):
+                failure.diagnostic = ProviderDiagnostic.from_error(
+                    failure, "completion_normalization", http_status=reply.http_status)
             delay = retry_delay(failure, stats["attempts"] - 1, self.settings)
             if delay is None:
                 raise failure
