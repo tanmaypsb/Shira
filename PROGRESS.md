@@ -4,7 +4,7 @@ The initial handoff came from the owner and the original workbook. The workbook'
 
 ## Current checkpoint
 
-- V1 baseline B1 implemented and verified offline. B2 isolated capture is next.
+- V1 baseline B1 published. B2 isolated capture passed live acceptance and awaits owner review.
 - Phase 3, Investigation Agent. The six MCP servers precede the RAG milestone.
 - Stage 1 was pushed at `0b3cda5`, Stage 2 at `884ad1b` and Stage 3 at `dc456cc`.
 - Retrieval Stage 4 was pushed at `004cef3`. Stage 5 incremental indexing passed final pre-commit verification.
@@ -600,6 +600,67 @@ The application boundary does not isolate processes or constrain direct
 use of generic providers. No production RAG summaries are approved for
 cloud disclosure. The collector, provider execution and benchmark runner
 remain future work.
+
+## V1 baseline B2 — 2026-12-25
+
+Started at `2af0f017e3b14b95a8a5cd610b5591342e2f9b37` with 122
+reachable commits. Added the [capture package](evaluation/capture/README.md)
+with a standalone Compose definition, bounded direct sources, evaluator
+custody, recovery, quarantine and ownership-checked teardown. The tests
+use doubles for the lab and an unprivileged Landlock child for filesystem
+access denial. The Compose 5.4 model was rendered offline using a
+nonexistent socket and synthetic image IDs.
+
+The offline suite passed **45 B2 tests**. The ordinary agent suite stalled
+in the sandbox's mocked transport. A test-only event loop wake-up every
+20 ms allowed all **222 agent tests** to pass with DNS and socket blocking
+intact. No application code or existing tests were changed for that run.
+
+WSL exposed Docker Desktop's default socket and no separate lab context or
+rootless engine. The namespace probe was denied. No engine was started or
+queried for live capture. The separate engine, isolated reader, actual
+telemetry completeness, recovery, repeatability and resource overhead
+remain unverified. B2 is pending live acceptance. No pilot cases were frozen.
+
+The independent review confirmed that the unprivileged WSL host supports
+systemd, Bubblewrap namespaces and /dev/fuse. The mapping helpers lack
+file capabilities and setuid bits. No lab engine was provisioned. B2 now
+rejects ambiguous counter labels, fractional counts and malformed trace
+timing or statuses. Cleanup respects recorded resource membership and
+publication refuses to replace an existing export. **50 B2 tests** and
+**222 agent tests** passed offline. The sandbox denied writes to a local
+socket pair, delaying asyncio thread notifications until the next timer.
+The agent rerun used the same test-only wake-up described above.
+
+### B2 live acceptance — 2026-12-26
+
+The owner enabled the UID and GID mapping capabilities. The private
+Docker 29.10.2 lab ran as a transient rootless user service on WSL
+with a distinct socket, daemon ID and data root. The default Docker
+Desktop context stayed unchanged. The lab retained four images and
+its build cache. The service stopped with zero containers, incident
+networks or volumes remaining.
+
+The final run passed **4 live tests** in 330.98 seconds. Five alternating
+healthy and symptomatic captures each recorded ten GET /orders requests,
+two service health observations, a route counter delta of ten per service,
+ten matching access records per service and ten correlated server-span pairs.
+The injected delay produced a 525.39 ms client median. Each case passed
+six recovery probes. Three deliberate failure cases stayed quarantined
+after recovery and cleanup. These covered failure after activation, empty
+and unavailable Tempo data, and simulated interruption with journal recovery.
+
+Four earlier attempts stayed quarantined while timing checks were corrected.
+HTTPX can finish at response headers before the ASGI body finishes. The
+parser now checks linked dispatch events, matching statuses and the bounded
+response sequence. Host monotonic timing bounds client duration while UTC
+bounds evidence. Across all runs, 14 complete exports passed digest and
+isolation checks. Seven quarantined cases produced no exports.
+
+The ordinary WSL offline run passed **53 B2 tests** and **222 agent tests**
+with network blocking and no event-loop workaround. Dependency checks passed.
+These direct observations establish capture fidelity for the tested cases.
+MCP evidence parity remains a prerequisite for B5.
 
 ## First-session read-only reconciliation
 1. Read all four context files.
