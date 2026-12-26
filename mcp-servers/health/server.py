@@ -1,4 +1,6 @@
 
+import time
+
 import httpx
 from mcp.server.fastmcp import FastMCP
 
@@ -13,7 +15,7 @@ SERVICES = {
 
 
 @mcp.tool()
-async def check_service_health(service: str) -> dict:
+async def check_service_health(service: str, timed: bool = False) -> dict:
     """Check the health of a Shira microservice."""
 
     if service not in SERVICES:
@@ -26,8 +28,10 @@ async def check_service_health(service: str) -> dict:
     url = f"{SERVICES[service]}/health"
 
     try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
+        async with httpx.AsyncClient(timeout=3.0, trust_env=False, follow_redirects=False) as client:
+            start = time.time_ns()
             response = await client.get(url)
+            end = time.time_ns()
             response.raise_for_status()
 
             return {
@@ -35,6 +39,7 @@ async def check_service_health(service: str) -> dict:
                 "healthy": True,
                 "status_code": response.status_code,
                 "details": response.json(),
+                **({"start_ns": start, "end_ns": end} if timed else {}),
             }
 
     except httpx.HTTPError as exc:
