@@ -300,6 +300,8 @@ async def read_limited_response(
 async def execute_query(
     query_name: str,
     service: str | None,
+    start_ns: int | None = None,
+    end_ns: int | None = None,
 ) -> dict[str, Any]:
     """Execute one predefined PromQL query and normalize its response."""
     name = validate_query_name(query_name)
@@ -310,6 +312,25 @@ async def execute_query(
         service_filter,
     )
 
+    params = {"query": query}
+    if start_ns is not None or end_ns is not None:
+        if (service_filter != "gateway" or type(start_ns) is not int or type(end_ns) is not int
+                or not 0 < start_ns < end_ns < 2**63 or end_ns - start_ns > 60_000_000_000
+                or name not in ("request_count", "average_request_duration", "http_5xx_rate")):
+            raise MetricsError("Invalid scoped metric window")
+        # Raw samples avoid extrapolation and preserve the actual scrape timestamps.
+        metric = {"request_count": "http_request_duration_seconds_count",
+                  "average_request_duration": "http_request_duration_seconds_sum",
+                  "http_5xx_rate": "http_requests_total"}[name]
+        labels = 'job="shira-gateway",handler="/orders",method="GET"'
+        if name == "http_5xx_rate":
+            labels += ',status=~"5.."'
+        end_ms = end_ns // 1_000_000
+        width = end_ms - start_ns // 1_000_000
+        if not width:
+            raise MetricsError("Invalid scoped metric window")
+        params = {"query": f"{metric}{{{labels}}}[{width}ms]", "time": f"{end_ms // 1000}.{end_ms % 1000:03d}"}
+
     runtime = mcp.get_context().request_context.lifespan_context
 
     async with runtime.semaphore:
@@ -317,7 +338,7 @@ async def execute_query(
             async with runtime.client.stream(
                 "GET",
                 "/api/v1/query",
-                params={"query": query},
+                params=params,
             ) as response:
                 if response.status_code != 200:
                     raise MetricsError(
@@ -357,6 +378,7 @@ async def execute_query(
         "success": True,
         "query_name": name,
         "service": service_filter,
+        **({"start_ns": start_ns, "end_ns": end_ns} if start_ns is not None else {}),
         "result_type": result_type,
         "result_count": len(results),
         "results": results,
@@ -395,6 +417,8 @@ async def list_available_metrics() -> dict[str, Any]:
 async def query_shira_metrics(
     query_name: str,
     service: str | None = None,
+    start_ns: int | None = None,
+    end_ns: int | None = None,
 ) -> dict[str, Any]:
     """Query an approved Shira metric, optionally filtered to one service.
 
@@ -402,7 +426,7 @@ async def query_shira_metrics(
     service may be gateway, orders, payments, or inventory.
     """
     try:
-        return await execute_query(query_name, service)
+        return await execute_query(query_name, service, start_ns, end_ns)
     except MetricsError as exc:
         return {
             "success": False,
