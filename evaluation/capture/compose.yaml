@@ -1,0 +1,40 @@
+{
+  "services": {
+    "postgres": {
+      "image": "${B2_POSTGRES:?}", "pull_policy": "never",
+      "environment": {"POSTGRES_USER": "shira", "POSTGRES_DB": "shira", "POSTGRES_PASSWORD": "${B2_PASSWORD:?}"},
+      "tmpfs": ["/var/lib/postgresql/data:size=256m"], "networks": ["lab"]
+    },
+    "tempo": {
+      "image": "${B2_TEMPO:?}", "pull_policy": "never",
+      "command": ["-config.file=/etc/tempo/tempo.yaml"],
+      "volumes": ["../../infrastructure/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro"],
+      "tmpfs": ["/var/tempo:size=256m,uid=10001,gid=10001"], "networks": ["lab"]
+    },
+    "orders": {
+      "image": "${B2_ORDERS:?}", "pull_policy": "never",
+      "environment": {
+        "DATABASE_URL": "postgresql+psycopg://shira:${B2_PASSWORD:?}@postgres:5432/shira",
+        "OTEL_SERVICE_NAME": "orders", "OTEL_EXPORTER_OTLP_ENDPOINT": "http://tempo:4318",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf", "OTEL_TRACES_EXPORTER": "otlp",
+        "OTEL_METRICS_EXPORTER": "none", "OTEL_LOGS_EXPORTER": "none"
+      },
+      "command": ["opentelemetry-instrument", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"],
+      "networks": ["lab"]
+    },
+    "gateway": {
+      "image": "${B2_GATEWAY:?}", "pull_policy": "never",
+      "environment": {
+        "ORDERS_URL": "http://orders:8000", "OTEL_SERVICE_NAME": "gateway",
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://tempo:4318/v1/traces"
+      },
+      "networks": ["lab"]
+    },
+    "capture": {
+      "image": "${B2_GATEWAY:?}", "pull_policy": "never",
+      "command": ["python", "-B", "-c", "import time; time.sleep(600)"],
+      "volumes": ["./client.py:/client.py:ro"], "networks": ["lab"]
+    }
+  },
+  "networks": {"lab": {"internal": true}}
+}
