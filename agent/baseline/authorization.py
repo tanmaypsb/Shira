@@ -17,6 +17,41 @@ _OPERATIONS = {
     "rag": {"approved_retrieval"},
 }
 
+# These are read-only projections of a complete B2 handoff, never MCP dispatch names.
+DIRECT = {"direct_health": "health", "direct_metrics": "metrics",
+          "docker_access_log": "logs", "tempo_lookup": "traces"}
+
+
+def _check_direct(incident: Incident, records: tuple[Evidence, ...]) -> None:
+    if (incident.service, incident.method, incident.route, incident.alert, incident.observed_status) != (
+            "gateway", "GET", "/orders", "review", None) or (incident.end - incident.start).total_seconds() > 60:
+        raise BoundaryError("Invalid capture scope")
+    if Counter(r.operation for r in records) != {
+            "direct_health": 1, "direct_metrics": 1, "docker_access_log": 1, "tempo_lookup": 10}:
+        raise BoundaryError("Incomplete capture")
+    if any(DIRECT[r.operation] != r.source or r.status != "observed" for r in records):
+        raise BoundaryError("Invalid capture source")
+    if len({r.provenance for r in records}) != len(records):
+        raise BoundaryError("Repeated capture provenance")
+    health, metrics, logs = (next(r for r in records if r.operation == name)
+                             for name in ("direct_health", "direct_metrics", "docker_access_log"))
+    spans = [r for r in records if r.operation == "tempo_lookup"]
+    if (health.facts[0].status != 200 or health.end > metrics.start or len(metrics.facts) != 2
+            or tuple(f.name for f in metrics.facts) != ("request_count", "average_request_duration")
+            or metrics.facts[0].value != 10 or metrics.facts[1].value <= 0
+            or (logs.start, logs.end) != (incident.start, incident.end)
+            or len(logs.facts) != 1 or logs.facts[0].count != 10 or logs.facts[0].status not in (200, 500)
+            or logs.facts[0].event or logs.facts[0].correlation):
+        raise BoundaryError("Invalid capture measurements")
+    previous = metrics.start
+    for record in spans:
+        if (not previous <= record.start < record.end <= metrics.end or len(record.facts) != 2
+                or tuple(f.dependency for f in record.facts) != (None, "orders")
+                or record.facts[1].duration_ms > record.facts[0].duration_ms
+                or any(f.status != logs.facts[0].status or f.event or f.correlation for f in record.facts)):
+            raise BoundaryError("Invalid capture trace pair")
+        previous = record.end
+
 # The existing approved_payloads corpus fingerprint, independent of vector storage.
 _CORPUS_HASH = "5743f26c568a9684d846233168a42a3d5a254d93e4244ed1814a0228a7b82c7c"
 
@@ -84,10 +119,14 @@ def authorize(incident: Incident, evidence: tuple[Evidence, ...], *,
     if reviews is not None and type(reviews) is not ReviewedRag:
         raise BoundaryError("Invalid review policy")
     records = tuple(Evidence.parse(item) for item in evidence)
+    direct = any(r.operation in DIRECT for r in records)
+    if direct and any(r.operation not in DIRECT or DIRECT[r.operation] != r.source for r in records):
+        raise BoundaryError("Mixed capture sources")
     ids = set()
     counts = Counter()
     for record in records:
-        authorize_operation(record.source, record.operation)
+        if not direct:
+            authorize_operation(record.source, record.operation)
         if (record.evidence_id in ids or record.incident_id != incident.incident_id
                 or record.service != incident.service
                 or not incident.start <= record.start < record.end <= incident.end):
@@ -112,4 +151,6 @@ def authorize(incident: Incident, evidence: tuple[Evidence, ...], *,
                         raise BoundaryError("Unapproved service relationship")
                 if fact.dependency == "database" and record.service == "gateway":
                     raise BoundaryError("Unapproved service relationship")
+    if direct:
+        _check_direct(incident, records)
     return records
