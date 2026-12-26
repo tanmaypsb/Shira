@@ -301,6 +301,29 @@ truth and capture storage from the investigator. B3 must guard dispatch,
 normalize untrusted responses and pin the exact bundle across disclosure
 and validation. See the [agent guide](agent/README.md).
 
+## B2 isolated capture
+
+The evaluator uses a standalone, per-incident Compose project on a
+dedicated rootless Docker engine. Production Alloy discovers containers
+across its daemon, so project naming alone cannot isolate telemetry.
+The runner checks a private socket, attested engine and image IDs,
+internal networking, zero host ports and owned resource identities.
+The lab uses Gateway, Orders, PostgreSQL, Tempo and a temporary client.
+Direct metric snapshots and owned access logs replace shared collectors.
+
+The evaluator holds fault configuration, raw observations and provenance
+outside the repository. A restricted reader receives only an allowlisted
+export after source correlation, recovery and cleanup. Failed or interrupted
+runs remain quarantined. Direct snapshots retain backend identities.
+Before B5, verify parity with the MCP evidence available to the investigator.
+B3 remains responsible for dispatch authorization, trusted normalization
+and B1 disclosure. See the [capture guide](evaluation/capture/README.md).
+
+The WSL acceptance run verified a private rootless Docker engine and a
+Bubblewrap reader restricted to one read-only export. Each live run must
+repeat the identity and isolation checks. The reader probe verifies the
+handoff boundary. A future investigator must run under equivalent restrictions.
+
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
 
