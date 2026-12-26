@@ -279,6 +279,8 @@ async def search_traces(
     service: str | None = None,
     limit: int = 20,
     range_minutes: int = 5,
+    start_ns: int | None = None,
+    end_ns: int | None = None,
 ) -> dict[str, Any]:
     """Search recent Shira traces in Tempo.
 
@@ -294,8 +296,17 @@ async def search_traces(
 
     import time
 
-    end = int(time.time())
-    start = end - (range_minutes * 60)
+    scoped = start_ns is not None or end_ns is not None
+    if scoped:
+        if (service != "gateway" or type(start_ns) is not int or type(end_ns) is not int
+                or not 0 < start_ns < end_ns < 2**63 or end_ns - start_ns > 60_000_000_000):
+            raise ValueError("Invalid scoped trace window")
+        # Tempo search accepts seconds. Narrow the returned roots to nanoseconds below.
+        start = start_ns // 1_000_000_000
+        end = (end_ns + 999_999_999) // 1_000_000_000
+    else:
+        end = int(time.time())
+        start = end - (range_minutes * 60)
 
     params: dict[str, str | int] = {
         "start": start,
@@ -303,7 +314,10 @@ async def search_traces(
         "limit": limit,
     }
 
-    if service:
+    if scoped:
+        params["tags"] = 'service.name=gateway http.route=/orders'
+        params["limit"] = settings.max_traces
+    elif service:
         params["tags"] = f"service.name={service}"
 
     try:
@@ -329,7 +343,7 @@ async def search_traces(
 
     results = []
 
-    for trace in traces[:limit]:
+    for trace in traces[:params["limit"]]:
         if not isinstance(trace, dict):
             continue
 
@@ -341,6 +355,14 @@ async def search_traces(
             trace_id = validate_trace_id(trace_id.zfill(32))
         except ValueError:
             continue
+        if scoped:
+            stamp = trace.get("startTimeUnixNano")
+            # An external traceparent can precede the first exported server span.
+            # This admits discovery only. The collector must verify the actual chain.
+            if (not isinstance(stamp, str) or not stamp.isdecimal() or len(stamp) > 19
+                    or not start_ns <= int(stamp) < end_ns
+                    or trace.get("rootServiceName") not in (service, "<root span not yet received>")):
+                continue
         results.append(
             {
                 "trace_id": trace_id,
@@ -356,9 +378,9 @@ async def search_traces(
     return {
         "success": True,
         "service_filter": service,
-        "range_minutes": range_minutes,
-        "result_count": len(results),
-        "traces": results,
+        **({"start_ns": start_ns, "end_ns": end_ns} if scoped else {"range_minutes": range_minutes}),
+        "result_count": min(len(results), limit),
+        "traces": results[:limit],
     }
 
 @mcp.tool()
