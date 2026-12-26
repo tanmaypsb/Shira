@@ -4,7 +4,7 @@ The initial handoff came from the owner and the original workbook. The workbook'
 
 ## Current checkpoint
 
-- V1 baseline B1 published. B2 isolated capture passed live acceptance and awaits owner review.
+- V1 baseline B1 and B2 published. B3 and B4 passed offline verification and await owner review.
 - Phase 3, Investigation Agent. The six MCP servers precede the RAG milestone.
 - Stage 1 was pushed at `0b3cda5`, Stage 2 at `884ad1b` and Stage 3 at `dc456cc`.
 - Retrieval Stage 4 was pushed at `004cef3`. Stage 5 incremental indexing passed final pre-commit verification.
@@ -661,6 +661,41 @@ The ordinary WSL offline run passed **53 B2 tests** and **222 agent tests**
 with network blocking and no event-loop workaround. Dependency checks passed.
 These direct observations establish capture fidelity for the tested cases.
 MCP evidence parity remains a prerequisite for B5.
+
+## V1 baseline B3 and B4 — 2026-12-26
+
+Started at `f49f09e76240e906d2fd005e31387e8ced9ac6c0` with 133 reachable
+commits. B3 connects the B1 contracts, B2 handoff and existing LLM
+session. The trusted broker scopes dispatch, normalizes observations
+and enforces one attempt. The isolated worker checks the request and
+validates the diagnosis. The direct capture and MCP-shaped paths retain
+distinct provenance. See the [agent guide](agent/README.md).
+
+**B3 PASS.** The real Bubblewrap worker passed user, PID, network and
+mount namespace checks. The first demo exposed runtime locale and working
+directory variables and a decoded-JSON validation error. The worker now
+allows only the required environment keys and validates the decoded object.
+The metric fixture was corrected to fit the incident rather than relaxing
+the five-minute lookback rule. A mock HTTP transport verified the exact
+structured payload, one send and no retry. **39 B3 tests** and **275 existing
+offline tests** passed before B4 began. The ten-file B3 gate digest was
+`634cc1a1a24648451d22fd2b11d6e0af6ed6cb465c8b0e17d34df08073cc8e05`.
+It hashes sorted relative paths, a NUL separator and each file's binary
+SHA-256 digest in sequence.
+
+**B4 PASS.** The [offline evaluator](evaluation/baseline/README.md) keeps
+judgments private until execution ends. The review corrected missing
+manifest classification and unknown usage accounting. Tests cover ordered
+scoring, truth swaps, unsupported assertions, incomplete measurements and
+atomic publication. The 12-case engineering fixture retained three
+exclusions and four failures among nine attempts. Five investigations
+completed. The scripted symptom tally was 3/8 and causal accuracy was
+unavailable. These are arithmetic checks with mock replies.
+
+The full WSL suite passed **334 tests**, including **20 B4 tests**.
+The B3 snapshot remained identical. The lab stayed stopped. Before B5,
+verify evidence parity with isolated MCP sources and explicitly authorize
+the live structured request. No pilot or live investigation was run.
 
 ## First-session read-only reconciliation
 1. Read all four context files.
