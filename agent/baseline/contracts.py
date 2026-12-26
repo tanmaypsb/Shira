@@ -174,7 +174,8 @@ class Observation(Window):
     service: Service
     source: Source
     operation: Literal["check_service_health", "query_shira_metrics", "query_shira_logs",
-                       "search_traces", "get_trace_by_id", "approved_retrieval"]
+                       "search_traces", "get_trace_by_id", "approved_retrieval",
+                       "direct_health", "direct_metrics", "docker_access_log", "tempo_lookup"]
     status: Literal["observed", "empty", "unavailable", "rejected", "failed"]
     provenance: Digest
     facts: tuple[Fact, ...] = Field(max_length=20)
@@ -189,7 +190,7 @@ class Observation(Window):
             raise ValueError("Incomplete route")
         if self.source in ("health", "metrics", "rag") and self.route is not None:
             raise ValueError("Service-wide evidence cannot assert a route")
-        if self.source in ("health", "metrics") and len(self.facts) > 1:
+        if self.source in ("health", "metrics") and len(self.facts) > 1 and self.operation != "direct_metrics":
             raise ValueError("One observation per check")
         if any(isinstance(f, Span) and f.duration_ms > (self.end - self.start).total_seconds() * 1000
                for f in self.facts):
