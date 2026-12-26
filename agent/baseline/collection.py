@@ -6,10 +6,11 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 import json
 import re
-from typing import Awaitable, Callable
+from types import SimpleNamespace
+from typing import Awaitable, Callable, Literal
 
 from evaluation.capture.contracts import Handoff
-from evaluation.capture.sources import _id
+from evaluation.capture.sources import _id, trace
 from ..contracts import _unique
 from .authorization import DIRECT, authorize, authorize_operation
 from .contracts import BoundaryError, Evidence, Health, Incident, Log, Metric, Observation, Span
@@ -21,11 +22,37 @@ Transport = Callable[[str, str, dict], Awaitable[bytes]]
 
 
 @dataclass(frozen=True, repr=False)
+class ScopedTransport:
+    """The bounded Gateway workload uses explicit MCP windows, never relative lookbacks."""
+    dispatch: Transport
+
+    async def __call__(self, source, operation, args):
+        return await self.dispatch(source, operation, args)
+
+
+@dataclass(frozen=True, repr=False)
 class CaptureInput:
     """The trusted evaluator pins these values before passing the single export."""
 
     data: bytes
     sha256: str
+
+
+@dataclass(frozen=True, repr=False)
+class MCPInput:
+    """One pinned handoff of sealed records from the isolated MCP collection."""
+
+    data: bytes
+    sha256: str
+
+
+@dataclass(frozen=True, repr=False)
+class PilotInput:
+    """A frozen view of a complete MCP capture, bound to the exact disclosed request."""
+    capture: MCPInput
+    view: Literal["complete", "health", "metrics"]
+    request_sha256: str
+    reservation: int
 
 
 @dataclass
@@ -103,7 +130,80 @@ def from_capture(incident: Incident, capture: CaptureInput, ledger: Ledger) -> t
     return result
 
 
-def _plan(incident: Incident):
+def _ns(value):
+    return (value - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1) * 1000
+
+
+def from_mcp(incident: Incident, capture: MCPInput, ledger: Ledger) -> tuple[Evidence, ...]:
+    """Revalidate the completed workload; the evaluator authenticates the digest independently."""
+    ledger.begin()
+    ledger.finish("rejected")
+    if (type(capture) is not MCPInput or type(capture.data) is not bytes or len(capture.data) > MAX_REPLY
+            or sha256(capture.data).hexdigest() != capture.sha256):
+        raise BoundaryError("Invalid MCP handoff")
+    rows = json.loads(capture.data.decode(), object_pairs_hook=_unique)
+    if type(rows) is not list or len(rows) != 15:
+        raise BoundaryError("Incomplete MCP handoff")
+    records = authorize(incident, tuple(Evidence.model_validate_json(json.dumps(row, allow_nan=False), strict=True)
+                                        for row in rows))
+    plan = tuple(_plan(incident, True))
+    operations = [op for _, op, _ in plan[:-1]] + ["get_trace_by_id"] * 10
+    if ([r.operation for r in records] != operations or len({r.provenance for r in records}) != 15
+            or any(r.route != incident.route for r in records[1:])
+            or any(r.status != "observed" for i, r in enumerate(records) if i != 2)):
+        raise BoundaryError("Invalid MCP workload")
+    health, count, errors, duration, logs, *traces = records
+    if (count.facts[0].name != "request_count" or count.facts[0].value != 10
+            or duration.facts[0].name != "average_request_duration" or duration.facts[0].value <= 0
+            or (count.start, count.end) != (duration.start, duration.end)
+            or (errors.status != "empty" and (errors.status != "observed" or errors.facts[0].name != "http_5xx_rate"))
+            or len(logs.facts) != 1 or logs.facts[0].count != 10 or logs.facts[0].status not in (200, 500)
+            or logs.facts[0].event or logs.facts[0].correlation
+            or (logs.start, logs.end) != (incident.start, incident.end)):
+        raise BoundaryError("Invalid MCP measurements")
+    previous = max(health.end, count.start)
+    for row in traces:
+        if (not previous <= row.start < row.end <= count.end
+                or tuple(f.dependency for f in row.facts) != (None, "orders")
+                or row.facts[1].duration_ms > row.facts[0].duration_ms
+                or any(f.status != logs.facts[0].status or f.event or f.correlation for f in row.facts)):
+            raise BoundaryError("Uncorrelated MCP traces")
+        previous = row.end
+    ledger.citations.update({r.evidence_id: (r.evidence_id,) for r in records})
+    ledger.finish("observed")
+    return records
+
+
+def pilot_view(records: tuple[Evidence, ...], view: str) -> tuple[Evidence, ...]:
+    if view == "health":
+        return records[:1]
+    if view == "metrics":
+        return records[:4]
+    if view != "complete":
+        raise BoundaryError("Unknown pilot view")
+    return records
+
+
+def from_pilot(incident: Incident, source: PilotInput, ledger: Ledger) -> tuple[Evidence, ...]:
+    # Validate the entire handoff first. Withheld records must also disappear from citations.
+    records = pilot_view(from_mcp(incident, source.capture, ledger), source.view)
+    ledger.citations = {r.evidence_id: (r.evidence_id,) for r in records}
+    return records
+
+
+def _plan(incident: Incident, scoped=False):
+    if scoped:
+        if ((incident.service, incident.method, incident.route, incident.alert, incident.observed_status)
+                != ("gateway", "GET", "/orders", "review", None)
+                or incident.end - incident.start > timedelta(seconds=60)):
+            raise BoundaryError("Unapproved scoped workload")
+        window = dict(service="gateway", start_ns=_ns(incident.start), end_ns=_ns(incident.end))
+        yield "health", "check_service_health", dict(service="gateway", timed=True)
+        for name in METRICS:
+            yield "metrics", "query_shira_metrics", dict(**window, query_name=name)
+        yield "logs", "query_shira_logs", dict(**window, query_name="orders_access", limit=20)
+        yield "traces", "search_traces", dict(**window, limit=10)
+        return
     service = incident.service
     yield "health", "check_service_health", dict(service=service)
     for name in METRICS:
@@ -130,6 +230,46 @@ def _rows(body, key, maximum):
     return rows
 
 
+def _samples(incident, body, args):
+    """Use actual counter endpoints. A newly appearing error series lacks a baseline."""
+    name = args["query_name"]
+    if (body["service"] != incident.service or body["query_name"] != name or body["result_type"] != "matrix"):
+        raise BoundaryError("Invalid metric scope")
+    rows = _rows(body, "results", 1)
+    if not rows:
+        return ()
+    row = rows[0]
+    metric = row["metric"]
+    expected = {"request_count": "http_request_duration_seconds_count",
+                "average_request_duration": "http_request_duration_seconds_sum",
+                "http_5xx_rate": "http_requests_total"}[name]
+    if (metric.get("__name__") != expected or metric.get("job") != "shira-gateway"
+            or metric.get("handler") != "/orders" or metric.get("method") != "GET"
+            or metric.get("instance") != "gateway:8000"
+            or (name == "http_5xx_rate" and not re.fullmatch("5..", metric.get("status", "")))):
+        raise BoundaryError("Invalid metric labels")
+    samples = row["values"]
+    if type(samples) is not list or not 1 <= len(samples) <= 100:
+        raise BoundaryError("Invalid sample count")
+    times, values = [], []
+    for stamp, value in samples:
+        if (type(stamp) not in (int, float) or type(value) is not str
+                or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", value)):
+            raise BoundaryError("Invalid counter")
+        instant = datetime.fromtimestamp(stamp, UTC)
+        number = float(value)
+        if (not incident.start <= instant <= incident.end or not 0 <= number < 2**53
+                or (name != "average_request_duration" and not number.is_integer())
+                or (times and (instant <= times[-1] or number < values[-1]))):
+            raise BoundaryError("Invalid counter series")
+        times.append(instant)
+        values.append(number)
+    if len(times) < 2 or times[0] - incident.start > timedelta(seconds=1.5):
+        return ()
+    delta = values[-1] - values[0]
+    return delta, times[0], times[-1]
+
+
 def _metric(incident, body, args):
     if (body["service"] != incident.service or body["query_name"] != args["query_name"]
             or body["result_type"] != "vector"):
@@ -150,23 +290,30 @@ def _metric(incident, body, args):
 
 def _logs(incident, body, args):
     if (body["service"] != incident.service or body["query_name"] != args["query_name"]
-            or body["range_minutes"] != args["range_minutes"]):
+            or ("range_minutes" in args and body["range_minutes"] != args["range_minutes"])):
         raise BoundaryError("Invalid log scope")
     counts = Counter()
+    seen = set()
     for row in _rows(body, "results", args["limit"]):
         line = row["line"]
         if (row["service"] != incident.service or not incident.start <= _time(row["timestamp_ns"]) < incident.end
                 or type(line) is not str or len(line) >= 4000):
             raise BoundaryError("Invalid log")
+        if row["timestamp_ns"] in seen:
+            raise BoundaryError("Duplicate log timestamp")
+        seen.add(row["timestamp_ns"])
         # Only a complete access line is a status observation. Free text is never a fact.
-        match = re.fullmatch(r'INFO:\s+\S+ - "(GET|POST) (\S+) HTTP/1\.[01]" (5[0-9]{2}) [A-Za-z ]+', line)
+        pattern = r'INFO:\s+\S+ - "(GET|POST) (\S+) HTTP/1\.[01]" ([1-5][0-9]{2}) [A-Za-z ]+'
+        match = re.fullmatch(pattern, line)
         if not match or match.groups()[:2] != (incident.method, incident.route):
             raise BoundaryError("Unscoped log")
+        if args["query_name"] == "http_5xx" and not match[3].startswith("5"):
+            raise BoundaryError("Unexpected log status")
         counts[int(match[3])] += 1
     return tuple(Log(status=status, count=count) for status, count in sorted(counts.items()))
 
 
-def _lookup(incident, body, trace_id, search_start):
+def _lookup(incident, body, trace_id, search_start, scoped=False):
     if (body["trace_id"] != trace_id or type(body["batches"]) is not list
             or type(body["batch_count"]) is not int or len(body["batches"]) != body["batch_count"]):
         raise BoundaryError("Invalid trace response")
@@ -206,6 +353,11 @@ def _lookup(incident, body, trace_id, search_start):
     if len(matches) != 1:
         raise BoundaryError("Ambiguous service span")
     fact, start, end = matches[0]
+    if scoped:
+        # Reuse the paired server/client chain checks on the MCP lookup itself.
+        sample = SimpleNamespace(start=start, end=end, trace_id=trace_id, status=fact.status)
+        times, _ = trace(json.dumps({"batches": body["batches"]}), sample)
+        return (fact, Span(status=fact.status, duration_ms=times["orders"], dependency="orders")), start, end
     return (fact,), start, end
 
 
@@ -216,18 +368,22 @@ class Collector:
         self.incident = Incident.parse(incident)
         self.transport = transport
         self.ledger = ledger
+        self.scoped = type(transport) is ScopedTransport
+        self._count = None
         self._traces = {}
         self._records = []
 
     async def _dispatch(self, source, operation, args):
         authorize_operation(source, operation)
-        if type(args) is not dict or any(type(k) is not str or type(v) not in (str, int) for k, v in args.items()):
+        if type(args) is not dict or any(
+                type(k) is not str or (v is not True if k == "timed" else type(v) not in (str, int))
+                for k, v in args.items()):
             raise BoundaryError("Invalid arguments")
         if operation == "get_trace_by_id":
             if set(args) != {"trace_id"} or args["trace_id"] not in self._traces:
                 raise BoundaryError("Unbound trace")
             search_start = self._traces.pop(args["trace_id"])
-        elif (source, operation, args) not in _plan(self.incident):
+        elif (source, operation, args) not in _plan(self.incident, self.scoped):
             raise BoundaryError("Denied dispatch")
         self.ledger.begin()
         started = datetime.now(UTC)
@@ -249,12 +405,19 @@ class Collector:
         if raw is not None:
             self.ledger.finish("rejected")
             body = _json(raw)
+            if "start_ns" in args and body.get("success") is True:
+                if any(type(body.get(k)) is not int or body[k] != args[k] for k in ("start_ns", "end_ns")):
+                    raise BoundaryError("Mismatched MCP bounds")
             if operation == "check_service_health":
                 if body["service"] != self.incident.service or type(body["healthy"]) is not bool:
                     raise BoundaryError("Invalid health response")
                 if "status_code" in body:
                     facts = (Health(status=body["status_code"], healthy=body["healthy"]),)
                     start, end = started, finished
+                    if self.scoped:
+                        if any(type(body[k]) is not int for k in ("start_ns", "end_ns")):
+                            raise BoundaryError("Invalid health timestamps")
+                        start, end = (_time(str(body[k])) for k in ("start_ns", "end_ns"))
                 elif body["healthy"] or "error" not in body:
                     raise BoundaryError("Invalid health response")
                 else:
@@ -264,20 +427,38 @@ class Collector:
             elif body["success"] is not True:
                 raise BoundaryError("Invalid response")
             elif source == "metrics":
-                metric = _metric(self.incident, body, args)
+                if self.scoped:
+                    samples = _samples(self.incident, body, args)
+                    metric = ()
+                    if samples:
+                        amount, start, end = samples
+                        name = args["query_name"]
+                        if name == "request_count":
+                            self._count = samples
+                        elif name == "average_request_duration":
+                            if not self._count or self._count[1:] != (start, end) or not self._count[0]:
+                                raise BoundaryError("Unpaired counter samples")
+                            amount = amount * 1000 / self._count[0]
+                        else:
+                            amount /= (end - start).total_seconds()
+                        metric = (Metric(name=name, value=amount),), start, end
+                else:
+                    metric = _metric(self.incident, body, args)
                 if metric:
                     facts, start, end = metric
             elif source == "logs":
                 facts = _logs(self.incident, body, args)
             elif operation == "search_traces":
                 if (body["service_filter"] != self.incident.service
-                        or body["range_minutes"] != args["range_minutes"]):
+                        or ("range_minutes" in args and body["range_minutes"] != args["range_minutes"])):
                     raise BoundaryError("Unscoped search")
                 for row in _rows(body, "traces", args["limit"]):
                     tid = row["trace_id"]
                     when = _time(row["start_time_unix_nano"])
-                    if (not re.fullmatch(r"[0-9a-f]{32}", tid) or tid in self._traces
-                            or row["root_service"] != self.incident.service
+                    missing_root = (self.scoped and row["root_service"] == "<root span not yet received>"
+                                    and row.get("root_operation") is None)
+                    if (not re.fullmatch(r"[0-9a-f]{32}", tid) or tid == "0"*32 or tid in self._traces
+                            or (row["root_service"] != self.incident.service and not missing_root)
                             or not start <= when < end):
                         raise BoundaryError("Unscoped search result")
                     self._traces[tid] = when
@@ -286,12 +467,13 @@ class Collector:
                     self.ledger.finish("observed")
                     return
             else:
-                result = _lookup(self.incident, body, args["trace_id"], search_start)
+                result = _lookup(self.incident, body, args["trace_id"], search_start, self.scoped)
                 if result:
                     facts, start, end = result
             if status != "unavailable":
                 status = "observed" if facts else "empty"
-        scope = dict(method=self.incident.method, route=self.incident.route) if source in ("logs", "traces") else {}
+        scoped_route = source in ("logs", "traces") or (source == "metrics" and self.scoped)
+        scope = dict(method=self.incident.method, route=self.incident.route) if scoped_route else {}
         key = json.dumps([self.incident.incident_id, source, operation, args], sort_keys=True).encode()
         evidence_id = "ev_" + sha256(key).hexdigest()[:16]
         item = Observation(incident_id=self.incident.incident_id, service=self.incident.service,
@@ -303,8 +485,8 @@ class Collector:
         self.ledger.finish(status)
 
     async def collect(self):
-        for call in _plan(self.incident):
+        for call in _plan(self.incident, self.scoped):
             await self._dispatch(*call)
-        for tid in sorted(self._traces):
+        for tid in sorted(self._traces, key=lambda t: (self._traces[t], t) if self.scoped else t):
             await self._dispatch("traces", "get_trace_by_id", {"trace_id": tid})
         return tuple(self._records)
