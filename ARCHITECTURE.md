@@ -351,9 +351,54 @@ failures, denominator counts and unknown measurements. Private publication
 is atomic and refuses replacement. Synthetic judgments have separate
 causal accounting. See the [evaluation guide](evaluation/baseline/README.md).
 
-Before B5, require isolated MCP parity and authorized live verification
-of the exact B3 request. The engineering fixtures measure implementation
-behavior only. No causal benchmark or pilot split is frozen.
+The B4 engineering fixtures measure implementation behavior only.
+B5 separately verified isolated MCP parity and live compatibility.
+
+## B5 isolated MCP parity
+
+The evaluator runs the four existing FastMCP servers with initialized
+MCP client sessions in a networkless Bubblewrap process. A trusted
+broker permits fixed HTTP reads through the owned B2 capture container.
+The worker has no Docker socket, evaluator files or production endpoints.
+Prometheus scrapes Gateway every second. Loki ingests only matching owned
+Gateway access logs. Tempo is the same isolated instance used for direct
+capture. Both additional containers use temporary storage and join only
+the verified internal incident network.
+
+The scoped path uses a timed health check, explicit metric and log windows,
+and Tempo discovery followed by at most ten bound lookups. Search alone
+does not establish status. The collector verifies the linked Gateway client
+and Orders server spans. A missing external root may authorize discovery
+only. The original service-wide MCP queries retain their existing defaults.
+
+The evaluator compares the two paths and pins the sealed MCP bundle.
+The investigator receives only the approved records. The original collection
+uses 16 MCP calls. A later investigation reads one pinned handoff and applies
+the same B1 projection and isolated diagnosis validation. Capture preparation
+and indexing delay are measured separately from the investigator deadline.
+See the [B5 parity notes](evaluation/baseline/README.md).
+
+## B5 frozen pilot
+
+The evaluator freezes the ordered captures, independent judgments,
+implementation digest, prompt, schema, scoring version and token
+reservations before live authorization. It verifies the full MCP handoff
+before selecting the approved evidence view. The isolated worker and
+the evaluator both validate citations against that view. The evaluator
+reads the private judgment only after the investigation ends.
+
+The pilot uses the existing investigator and Groq adapter with a separate
+4,096-token completion allowance and a 16,096-token per-case ceiling.
+The ceiling combines the 12,000-token input limit and the completion
+allowance. Each case reserves its actual conservative estimate plus 4,096.
+The run limit is the exact sum of those reservations. One attempt and
+zero retries apply to every case. The standard baseline retains its
+1,024-token allowance. The completed pilot used one durable marker and
+one scored receipt per case. The evaluator serializes execution, waits
+65 seconds between cases and stops on uncertain delivery. It preserves
+validation failures as scored outcomes. The [measured baseline](PROGRESS.md)
+and [pilot procedure](evaluation/baseline/README.md) record the results
+and the limits of the private evidence.
 
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
