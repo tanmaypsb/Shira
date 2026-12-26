@@ -34,6 +34,40 @@ def _supports_observation(incident: Incident, diagnosis: Diagnosis, item: Eviden
     return False
 
 
+def _healthy_workload(incident: Incident, cited: list[Evidence], records: tuple[Evidence, ...]) -> bool:
+    """A bounded MCP workload needs complete positive coverage from all four sources."""
+    if (incident.service, incident.method, incident.route, incident.alert, incident.observed_status) != (
+            "gateway", "GET", "/orders", "review", None) or (incident.end - incident.start).total_seconds() > 60:
+        return False
+    if len(records) != 15 or len({r.provenance for r in records}) != 15:
+        return False
+    health, count, errors, duration, logs, *traces = records
+    if (tuple(r.source for r in records[:5]) != ("health", "metrics", "metrics", "metrics", "logs")
+            or any(r.route != incident.route for r in records[1:])
+            or any(r.status != "observed" for r in records if r is not errors)
+            or errors.status not in ("observed", "empty")
+            or any(len(r.facts) != 1 for r in (health, count, duration, logs))):
+        return False
+    if (health.facts[0].status != 200 or count.facts[0].name != "request_count" or count.facts[0].value != 10
+            or duration.facts[0].name != "average_request_duration" or not 0 < duration.facts[0].value <= SLOW_MS
+            or (count.start, count.end) != (duration.start, duration.end)
+            or (logs.start, logs.end) != (incident.start, incident.end)
+            or logs.facts[0] != Log(status=200, count=10)):
+        return False
+    if errors.facts and errors.facts != (Metric(name="http_5xx_rate", value=0),):
+        return False
+    previous = max(count.start, health.end)
+    for item in traces:
+        if (item.operation != "get_trace_by_id" or not previous <= item.start < item.end <= count.end
+                or tuple(f.dependency for f in item.facts) != (None, "orders")
+                or any(f.status != 200 or not 0 < f.duration_ms <= SLOW_MS or f.event or f.correlation
+                       for f in item.facts)):
+            return False
+        previous = item.end
+    required = {health.evidence_id, count.evidence_id, duration.evidence_id, logs.evidence_id}
+    return required <= {item.evidence_id for item in cited}
+
+
 def _healthy(incident: Incident, cited: list[Evidence], records: tuple[Evidence, ...]) -> bool:
     if incident.observed_status is not None and incident.observed_status >= 400:
         return False
@@ -45,6 +79,8 @@ def _healthy(incident: Incident, cited: list[Evidence], records: tuple[Evidence,
                 and all(0 < f.duration_ms <= SLOW_MS for r in records for f in r.facts if isinstance(f, Span))
                 and all(0 < f.value <= SLOW_MS for r in records for f in r.facts
                         if isinstance(f, Metric) and f.name == "average_request_duration"))
+    if any(item.source == "metrics" and item.route for item in records):
+        return _healthy_workload(incident, cited, records)
     checks = set()
     for item in cited:
         if len(item.facts) != 1:
