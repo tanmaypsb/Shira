@@ -135,8 +135,14 @@ def authorize(incident: Incident, evidence: tuple[Evidence, ...], *,
         counts[record.source] += len(record.facts)
         if counts[record.source] > limits.max_facts_per_source:
             raise BoundaryError("Evidence limit exceeded")
-        if record.source in ("logs", "traces") and (record.route, record.method) != (incident.route, incident.method):
+        if (record.source in ("logs", "traces") or record.route is not None) and (
+                record.route, record.method) != (incident.route, incident.method):
             raise BoundaryError("Evidence route mismatch")
+        if record.source == "metrics" and record.route and (
+                incident.alert != "review" or incident.observed_status is not None
+                or (incident.end - incident.start).total_seconds() > 60
+                or any(f.name == "request_rate" for f in record.facts)):
+            raise BoundaryError("Unsupported scoped metric")
         for fact in record.facts:
             if isinstance(fact, Rag) and (reviews is None or not reviews.permits(record.service, fact)):
                 raise BoundaryError("Unapproved RAG disclosure")
