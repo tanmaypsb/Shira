@@ -93,6 +93,8 @@ def test_real_adapter_wire_modes_and_usage(wire, monkeypatch, caplog):
 @pytest.mark.parametrize("status,code,category", [
     (401, "invalid_api_key", Error.AUTHENTICATION), (403, "denied", Error.PERMISSION),
     (400, "invalid", Error.INVALID_REQUEST), (400, "unsupported_parameter", Error.UNSUPPORTED),
+    (400, "json_validate_failed", Error.STRUCTURED_OUTPUT),
+    (401, "json_validate_failed", Error.AUTHENTICATION),
     (422, "invalid", Error.INVALID_REQUEST), (429, "insufficient_quota", Error.QUOTA),
     (429, "rate_limit", Error.RATE_LIMIT), (503, "unavailable", Error.TEMPORARY),
     (504, "timeout", Error.TIMEOUT), (302, "redirect", Error.INVALID_REQUEST),
@@ -106,8 +108,33 @@ def test_error_mapping_and_no_sdk_retries(wire, status, code, category, caplog):
     with pytest.raises(LLMError) as caught:
         asyncio.run(llm.complete(TEXT))
     assert caught.value.category == category and caught.value.retry_after == 1
+    diagnostic = caught.value.diagnostic.model_dump(mode="json", exclude_none=True)
+    assert diagnostic == {
+        "stage": "http_error", "category": category.value, "http_status": status,
+        "retryable": category in (Error.TIMEOUT, Error.TEMPORARY, Error.RATE_LIMIT),
+        "retry_after_seconds": 1.0,
+        **({"provider_code": code} if code in ("insufficient_quota", "unsupported_parameter", "json_validate_failed") else {}),
+    }
     assert KEY not in str(caught.value) and KEY not in caplog.text
     assert len(requests) == llm.budget.totals.attempts == 1
+
+
+@pytest.mark.parametrize("header", [KEY, "NaN", "inf", "-5", "invalid date"])
+def test_invalid_retry_guidance_is_omitted(wire, header, caplog):
+    wire[0].append(httpx.Response(429, headers={"retry-after": header},
+                                  json={"error": {"code": KEY, "message": KEY}}))
+    config = Settings(max_retries=0, max_attempts=1)
+    llm = LLM(GroqProvider(config, baseline=True), config)
+    with pytest.raises(LLMError, match="rate_limit") as caught:
+        asyncio.run(llm.complete(STRUCTURED))
+    assert caught.value.retry_after is None
+    assert caught.value.diagnostic.model_dump(mode="json", exclude_none=True) == {
+        "category": "rate_limit", "http_status": 429, "retryable": True, "stage": "http_error",
+    }
+    assert KEY not in caplog.text and KEY not in caught.value.diagnostic.model_dump_json()
+    assert len(wire[1]) == llm.budget.totals.attempts == llm.provider.wire_sends == 1
+    assert llm.budget.totals.charged == estimate(STRUCTURED) + config.max_completion_tokens
+    assert llm.budget.totals.unknown_usage == 1 and llm.last_usage == Usage()
 
 
 @pytest.mark.parametrize("response", [
