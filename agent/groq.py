@@ -20,6 +20,22 @@ BASE = "https://api.groq.com"
 ROLES = {"system": SystemMessage, "user": HumanMessage, "assistant": AIMessage}
 
 
+class _BoundedStream(httpx.AsyncByteStream):
+    def __init__(self, stream):
+        self.stream = stream
+
+    async def __aiter__(self):
+        remaining = 64 * 1024
+        async for chunk in self.stream:
+            remaining -= len(chunk)
+            if remaining < 0:
+                raise LLMError(Error.MALFORMED)
+            yield chunk
+
+    async def aclose(self):
+        await self.stream.aclose()
+
+
 def _retry_after(headers: httpx.Headers) -> float | None:
     value = headers.get("retry-after")
     if value is None:
@@ -89,8 +105,9 @@ def _usage(body: dict) -> Usage:
 class _Exchange:
     """Keep only safe metadata and the exact final text or tool arguments."""
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, *, baseline=False):
         self.settings = settings
+        self.baseline = baseline
         self.sent = False
         self.failure = None
         self.usage = Usage()
@@ -100,10 +117,23 @@ class _Exchange:
         if (self.sent or request.method != "POST" or str(request.url) != BASE + "/openai/v1/chat/completions"
                 or any(k.startswith("x-langsmith") for k in request.headers)):
             raise LLMError(Error.INVALID_REQUEST)
+        if self.baseline:
+            # Check the serialized SDK envelope before the first outbound byte.
+            if len(request.content) > 12 * 1024 or len(request.content) + 320 > 12_000:
+                raise LLMError(Error.BUDGET)
+            request.headers["accept-encoding"] = "identity"
         self.sent = True
 
     async def receive(self, response: httpx.Response):
         # Inspect before the SDK coerces missing counts or repairs tool JSON.
+        if self.baseline:
+            if response.headers.get("content-encoding", "identity").lower() != "identity":
+                raise LLMError(Error.MALFORMED)
+            if response.is_stream_consumed:
+                if len(response.content) > 64 * 1024:
+                    raise LLMError(Error.MALFORMED)
+            else:
+                response.stream = _BoundedStream(response.stream)
         try:
             body = json.loads(await response.aread(), object_pairs_hook=_unique)
         except (ValueError, RecursionError):
@@ -158,8 +188,9 @@ def _options(request: Request) -> dict:
 class GroqProvider:
     name = "groq"
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, *, baseline=False):
         self.settings = settings
+        self.baseline = baseline
         self.model = settings.model
         self._key = groq_key()
 
@@ -167,7 +198,7 @@ class GroqProvider:
         if (any(getenv(k) for k in ("GROQ_CUSTOM_HEADERS", "LANGSMITH_GATEWAY", "GROQ_LOG"))
                 or any(logging.getLogger(k).isEnabledFor(logging.DEBUG) for k in ("groq", "httpx", "httpcore"))):
             raise LLMError(Error.INVALID_REQUEST)
-        exchange = _Exchange(self.settings)
+        exchange = _Exchange(self.settings, baseline=self.baseline)
         messages = [ROLES[m.role](content=m.content) for m in request.messages]
         try:
             with tracing_context(enabled=False, parent=False), httpx.Client(trust_env=False) as sync:
