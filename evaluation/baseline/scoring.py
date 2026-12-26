@@ -20,7 +20,7 @@ class Case(Record):
     incident_id: IncidentId
     input_sha256: Digest
     truth_sha256: Digest
-    input_kind: Literal["capture", "synthetic_missing"] = "capture"
+    input_kind: Literal["capture", "synthetic_missing", "mcp"] = "capture"
 
 
 class Expected(Record):
@@ -62,7 +62,7 @@ class Pricing(Record):
 class Plan(Record):
     version: Literal[1] = 1
     run_id: IncidentId
-    kind: Literal["synthetic", "capture"]
+    kind: Literal["synthetic", "capture", "pilot"]
     cases: tuple[Case, ...] = Field(min_length=1, max_length=64)
 
     @model_validator(mode="after")
@@ -70,8 +70,9 @@ class Plan(Record):
         for ids in ([c.case_id for c in self.cases], [c.incident_id for c in self.cases]):
             if len(ids) != len(set(ids)):
                 raise ValueError("Duplicate case")
-        if self.kind != "synthetic" and any(c.input_kind != "capture" for c in self.cases):
-            raise ValueError("Synthetic input outside engineering run")
+        allowed = {"synthetic": {"capture", "synthetic_missing"}, "capture": {"capture"}, "pilot": {"mcp"}}
+        if any(c.input_kind not in allowed[self.kind] for c in self.cases):
+            raise ValueError("Input outside evaluation scope")
         return self
 
 
