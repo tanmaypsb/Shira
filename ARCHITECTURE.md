@@ -324,6 +324,37 @@ Bubblewrap reader restricted to one read-only export. Each live run must
 repeat the identity and isolation checks. The reader probe verifies the
 handoff boundary. A future investigator must run under equivalent restrictions.
 
+## B3 isolated one-call investigation
+
+The host broker accepts a pinned B2 export or a fixed MCP transport.
+It validates dispatch arguments, binds lookups to the current trace search
+and seals only scoped facts. A complete Gateway capture yields 13 records.
+The ten paired trace observations retain the Orders dependency and local
+ID mapping. Direct backend identity is explicit. B2 health uses the complete
+ten-request workload with affirmative evidence. The MCP path retains B1's
+service-wide checks. Unapproved RAG summaries stay outside the request.
+
+The isolated worker receives sealed evidence through pipes. The host and
+worker must agree on the B1 request fingerprint before the host sends the
+single structured request. The worker validates the response against the
+same evidence. One 30-second deadline covers collection, isolation,
+inference and validation. Operational failures carry no diagnosis.
+See the [agent guide](agent/README.md).
+
+## B4 offline evaluation
+
+The trusted evaluator pins input and judgment digests separately. Only
+after investigation ends does it read the judgment. It checks completed
+capture diagnoses against the pinned projection and scores the validated
+result using provider-independent rules. Reports retain exclusions,
+failures, denominator counts and unknown measurements. Private publication
+is atomic and refuses replacement. Synthetic judgments have separate
+causal accounting. See the [evaluation guide](evaluation/baseline/README.md).
+
+Before B5, require isolated MCP parity and authorized live verification
+of the exact B3 request. The engineering fixtures measure implementation
+behavior only. No causal benchmark or pilot split is frozen.
+
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
 
