@@ -400,6 +400,50 @@ validation failures as scored outcomes. The [measured baseline](PROGRESS.md)
 and [pilot procedure](evaluation/baseline/README.md) record the results
 and the limits of the private evidence.
 
+## B6 genuine causal vertical slices
+
+The evaluator runs two isolated engineering cases on the attested rootless
+lab. The same Gateway GET /orders request produces HTTP 500 in each case.
+Stopping the owned PostgreSQL container causes an actual Orders checkout
+failure. A private Orders image with one reviewed field-access change
+raises an exception during serialization after a successful checkout and
+read. The reference and variant share their instrumentation. Both cases
+use the published applications as the starting point and keep the private
+interventions outside production.
+
+The trusted capture helper supplies a fresh trace identity for the measured
+request. The host binds a single-use grant to the incident, request receipt,
+time window, private socket, engine, resource IDs, images and pinned mounts.
+Only the capture path issues this grant. The journal records its use for
+audit and cannot restore it. The isolated Traces MCP worker can request only
+the authorized lookup through the host broker. The worker has no network or
+Docker socket. Scoped search remains available for requests without a trusted
+receipt. Tempo search reliability remains unresolved.
+
+The direct trace checks the request independently of the MCP result. A
+complete MCP trace must match the measured request, HTTP chain, peers and
+operation timing. Owned Docker access lines establish the parent HTTP
+status. Dependency and serialization operations have null HTTP status.
+The operation span and structured log must agree on trace, span, event and
+timing. They are distinct records from the same operation, so they share
+instrumentation and failure modes.
+
+The evaluator retains raw observations, the ownership journal and truth
+privately. A networkless worker receives only the selected typed handoff.
+The host compares its cloud projection with the worker's projection.
+Only opaque citations, request groups, relative offsets and approved facts
+enter the request. The deterministic validator requires a matching symptom
+and corroborated cause. It rejects database attribution for the serialization
+case. The engineering checks make no model calls.
+
+The controller enforces a 45-second activation lease. Variant readiness
+reserves 25 seconds for the measured workload and its evidence. The lease
+depends on the running controller. A hard kill or daemon outage can require
+explicit, ownership-checked reconciliation. Recovery reinitializes disposable
+empty PostgreSQL storage or restores the reference image and verifies the
+same synthetic row. Publication requires recovery, cleanup and isolation.
+See the [B6 evaluation and runbook](evaluation/causal/README.md).
+
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
 
