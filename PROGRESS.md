@@ -933,7 +933,58 @@ original private artifacts outside Git. The [evaluation guide](evaluation/baseli
 describes the custody and reproducibility limits. The held-out incidents
 came from familiar workload families. The pilot provides no estimate of
 generalization to unfamiliar faults. The owner accepted B5 as a measured
-baseline. Further implementation awaits a B6 specification.
+baseline.
+
+## B6 genuine causal vertical-slice acceptance — 2026-12-27
+
+Two isolated engineering cases passed. Both produced HTTP 500 through Orders
+and Gateway. The PostgreSQL stop produced a classified checkout failure.
+The private Orders serialization regression produced an application exception
+after a successful checkout and read. The deterministic validator accepted
+the respective causes and rejected database attribution for the serialization
+case. The structured log and span are separate telemetry records emitted by
+the same operation. Neither run contacted an LLM.
+
+| Live check | Elapsed including shutdown | Sampled private-service peak | MCP lookup |
+| --- | ---: | ---: | --- |
+| Healthy reference | 73.59 s | 115.1 MiB | 502.22 and 524.44 ms |
+| PostgreSQL unavailability | 93.37 s | 113.5 MiB | 490.91 ms reference, 491.52 ms fault |
+| Orders serialization | 55.23 s | 120.5 MiB | 215.02 ms reference, 203.61 ms fault |
+
+The memory samples cover the private service cgroup. They do not measure
+total system memory. The serialization variant became ready on its third
+probe, 2.951 seconds after container startup, with 40.86 seconds left in
+the activation lease. Two initial probes encountered connection refusal
+while the process was running without a listening socket.
+
+Five earlier runs remain quarantined. Omitted internal span attributes
+first broke reference parsing. A narrow log interval then returned no
+Gateway access line. The next search found the request with incomplete
+root metadata, and the following search returned no candidates. The host
+now authorizes one measured trace through a private, expiring receipt.
+Tempo search reliability remains unresolved. The first serialization
+activation stopped after one unavailable health probe. Its retained
+records cannot establish the exact cause. Bounded readiness polling
+and private process diagnostics were added before the successful run.
+
+The PostgreSQL acceptance predates the serialization readiness correction.
+Both used local B6 sources on the published B5 checkpoint. The final review
+restricted direct service changes to the active intervention or reversal,
+rejected contradictory HTTP metadata and cyclic links, required the
+successful checkout before a serialization failure and enforced integer
+status values. Offline replay of the original MCP responses and Orders
+logs reproduced both cases' facts, provenance and diagnoses. No live case
+was repeated during publication review.
+
+The full offline agent, capture, baseline and causal suites passed **563
+tests**. All ten direct agent pins matched and pip check passed. The five
+quarantines, three successful cases, frozen B5 fingerprints and planning
+files matched their retained hashes. Both fault runs verified recovery
+and removal of all incident resources. The private lab stopped.
+
+The [B6 runbook](evaluation/causal/README.md) records commands and
+limitations. The two cases establish engineering feasibility. A causal
+model benchmark and the other proposed fault families remain pending.
 
 ## First-session read-only reconciliation
 1. Read all four context files.
