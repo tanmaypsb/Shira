@@ -444,6 +444,50 @@ empty PostgreSQL storage or restores the reference image and verifies the
 same synthetic row. Publication requires recovery, cleanup and isolation.
 See the [B6 evaluation and runbook](evaluation/causal/README.md).
 
+## B6 causal benchmark and evaluation
+
+The benchmark uses eight fresh, independent incidents across development
+and held-out splits. Each split has two distinguishable failures, a positive
+healthy control and a separate limited-evidence incident. The evaluator
+withholds whole causal records from the limited view and retains the
+original HTTP response. Only one view of each incident is eligible.
+
+The trusted host checks ownership, request correlation, source digests and
+the versioned `b6-evidence-v1` or `b6-reference-v1` record. It sends the
+`b6-worker-allowlist-v2` projection into a fresh networkless process.
+The process sees typed facts, opaque citations, request groups and offsets.
+The host retains private identities, provenance, intervention records and
+judgments. It checks the reconstructed request and validates diagnoses
+against the original view. The evaluator reads each judgment after the
+investigation. Split isolation depends on the trusted evaluator account
+and application controls.
+
+The `b6-response-receipt-v3` contract distinguishes model replies, provider
+responses and absent responses. A validation failure requires a model
+reply. The `b6-consistent-usage-v3` policy checks every attempt before
+aggregation, counts reasoning within completion and preserves missing
+measurements. Contradictory usage stops execution and retains conservative
+charges. The evaluator regrades pinned outcomes against the exact view,
+judgment and receipt in manifest order. It measures citation existence
+separately from claim support. Partial results remain provisional.
+
+The guarded baseline requires a frozen manifest, a split-specific
+authorization and an owner-controlled registry. It records durable one-use
+claims before sending. Each case has one attempt, zero retries, a 30-second
+deadline and at least 65 seconds between requests. The host checks the exact
+serialized body. Billing eligibility and available quota require operator
+attestation. Only mocked transport has been verified for this benchmark.
+
+The `b6-causal-first-v2` policy requires at least one additional supported
+cause with no loss in overall correctness or increase in unsupported causes,
+healthy false positives or operational failures. Both runs require verified
+security and complete measurements. Median tokens and latency must each stay
+within three times baseline, and median attempts must be at most three.
+At a baseline ceiling of two supported causes, retain the baseline. Both
+profiles must be approved and pinned before either held-out comparison run.
+The draft awaits freeze and the iterative investigator remains future work.
+See the [benchmark protocol](evaluation/causal/BENCHMARK.md).
+
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
 
