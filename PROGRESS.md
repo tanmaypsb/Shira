@@ -4,7 +4,7 @@ The initial handoff came from the owner and the original workbook. The workbook'
 
 ## Current checkpoint
 
-- V1 baseline B1 and B2 published. B3 and B4 passed offline verification and await owner review.
+- V1 baseline B1–B5 published. B6 causal capture passed live engineering checks. The v3 benchmark passed offline review and awaits owner approval and freeze.
 - Phase 3, Investigation Agent. The six MCP servers precede the RAG milestone.
 - Stage 1 was pushed at `0b3cda5`, Stage 2 at `884ad1b` and Stage 3 at `dc456cc`.
 - Retrieval Stage 4 was pushed at `004cef3`. Stage 5 incremental indexing passed final pre-commit verification.
@@ -985,6 +985,39 @@ and removal of all incident resources. The private lab stopped.
 The [B6 runbook](evaluation/causal/README.md) records commands and
 limitations. The two cases establish engineering feasibility. A causal
 model benchmark and the other proposed fault families remain pending.
+
+## B6 causal benchmark v3 — 2026-12-28
+
+Eight fresh captures passed the isolated engineering gates. PostgreSQL
+unavailability produced a checkout failure. The private Orders variant
+raised a serialization exception after a successful read. Both propagated
+HTTP 500. The two controls verified healthy workloads. The development and
+held-out splits each contain four independent incidents, including a
+limited view with the original symptom and causal records withheld.
+Recovery and cleanup passed for each capture. The lab stopped.
+
+Separate model-assisted reviews checked the original receipts and the
+corrected implementation. Six findings were reproduced and closed.
+The comparator now requires causal improvement. The isolated worker receives
+only the allowlisted projection. The evaluator recomputes scores from
+authoritative receipts, counts typed citation rejections and marks partial
+runs provisional. Per-attempt token checks reject inconsistent totals.
+Validation failures require a response-bearing attempt. All eight worker
+projections and exact request fingerprints matched the reviewed inputs.
+
+The full offline suite passed **668 tests**, including **105 benchmark
+tests**. The guarded Groq runner passed mocked transport checks for both
+splits. The draft reserves 30,360 tokens per split. These are local
+reservations. The benchmark remains unfrozen, with no causal model results.
+The owner must approve the draft and comparison policy, verify free-plan
+eligibility and quota, and separately authorize each split. The future
+LangGraph investigator has yet to be implemented.
+
+The trusted evaluator controls the private artifacts and independent pins.
+The reviewer identity is a procedural attestation. Four held-out cases
+cover familiar mechanisms and support no claims of statistical significance
+or unfamiliar-fault generalization. The [benchmark protocol](evaluation/causal/BENCHMARK.md)
+records the review, freeze and execution boundaries.
 
 ## First-session read-only reconciliation
 1. Read all four context files.
