@@ -2,11 +2,14 @@
 
 Shira investigates incidents in a controlled e-commerce microservice lab.
 It collects evidence from Gateway and Orders, checks what the observations
-support and evaluates structured diagnoses. The B6 causal benchmark is
-frozen. The single-call and LangGraph investigators each completed all four
-live development cases correctly, including both supported causes and the
-required abstention. Both used one request per case. The held-out comparison
-awaits owner approval and independent pins.
+support and evaluates structured diagnoses. The frozen B6 comparison
+selected the **single-call investigator as the V1 default**. Both
+architectures solved all four held-out cases, including both supported
+causes. LangGraph gained no additional causal diagnosis, so the predefined
+gate retained the baseline. [Read the measured results](evaluation/causal/RESULTS.md).
+
+LangGraph remains an evaluated alternative. Operational incident workflow
+integration is the next phase.
 
 ## What the benchmark measures
 
@@ -41,14 +44,15 @@ Use the existing agent environment and Bubblewrap user namespaces.
 agent/.venv/bin/python -B -m pytest -q -p no:cacheprovider --tb=short agent/tests evaluation/capture/tests/test_capture.py evaluation/baseline/tests evaluation/causal/tests
 ```
 
-The offline suite passed **774 tests**, including **37 paired-run tests**.
+The offline suite passed **797 tests**, including **23 coexistence tests**.
 Separate model-assisted reviews and regression checks closed six findings
 covering comparison, disclosure, scoring, citations, usage and response
 consistency. The candidate stops on a valid first answer and allows a
 second live attempt only for a recoverable contract error. The paired
-runner was tested with mocked HTTP. Held-out execution requires separate
-authorization, independent pins, durable one-use markers and operator
-verification of zero-cost eligibility and quota.
+runner was tested with mocked HTTP. The owner completed both live splits
+with separate authorizations, independent pins and one-use markers.
+The four reports passed offline verification, including the development
+journal alongside the later held-out directory.
 
 See the [architecture](ARCHITECTURE.md), [progress record](PROGRESS.md),
 [causal capture runbook](evaluation/causal/README.md),
