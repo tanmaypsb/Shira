@@ -1,9 +1,10 @@
 # B6 causal benchmark v3
 
-Eight fresh incidents passed evidence review. The v3 draft passed a separate
-model-assisted review and awaits owner approval and freeze. The opt-in Groq
-runner has been verified with mocked transport. Live causal evaluation remains
-pending. The engineering checks and frozen B5 pilot remain separate.
+Eight fresh incidents passed evidence review. The owner approved and froze
+v3 after a model-assisted review. Both architectures completed development
+and held-out evaluation. See the [results and decision](RESULTS.md).
+The procedures below document the historical protocol. Preserve the
+completed execution records and one-use claims.
 
 ## Design
 
@@ -248,11 +249,12 @@ Before either held-out run, independently approve and pin `pair-plan.json` with
 the manifest digest, rubric and both architecture profiles. Bind implementation,
 configuration, prompt, model, reasoning, tools and budgets. Include the same
 pair digest in both authorizations. An unpaired baseline can be evaluated
-separately, but cannot later be retrofitted into a comparison. The future
-candidate must produce the same scoped receipt format, including preceding
-attempts and their usage and security checks. The comparison loads the two
-pinned reports and verifies them before computing wins, losses and ties.
-There is no candidate implementation in this package.
+separately, but cannot later be retrofitted into a comparison. The
+candidate must preserve preceding attempts and their usage and security
+checks. The [paired controller](candidate/paired.py) verifies both pinned
+reports and adapts the verified candidate receipts in memory for the
+original decision function. The [coexistence verifier](candidate/verification.py)
+supports read-only development verification after the paired run.
 
 ## Guarded live baseline
 
@@ -261,8 +263,8 @@ temperature 0.7, strict JSON schema, hidden reasoning excluded, 4,096 completion
 tokens, one provider attempt, zero retries and a 30-second deadline. The exact
 SDK body is pinned before sending. Use the larger of the logical input estimate
 and the serialized HTTP byte count plus 320 framing tokens. The hard ceiling is
-12,000 estimated input plus 4,096 completion tokens per case. The current draft
-reserves 30,360 per split and 60,720 overall. Use the pinned draft values for
+12,000 estimated input plus 4,096 completion tokens per case. The frozen baseline
+reserves 30,360 per split and 60,720 overall. Use the pinned manifest values for
 authorization. Local accounting cannot verify provider quotas or billing.
 
 Use one owner-controlled canonical root and an existing private mode 0700
@@ -298,8 +300,9 @@ contract errors. Record ordinary typed rejections and explicit structured
 generation failures without repair. An unacknowledged attempt consumes its
 marker. Keep the private receipts and the externally recorded report digest.
 
-These commands require a frozen manifest and separate live authorization.
-They are future commands only.
+These standalone commands document the original baseline interface. The
+completed comparison used the paired controller for held-out execution.
+The consumed authorizations and claims cannot be reused.
 
 ```bash
 "$AGENT_PY" -B -m evaluation.causal.runner --live --root "$BENCH_ROOT" \
@@ -314,5 +317,5 @@ They are future commands only.
 The four held-out cases cover familiar mechanisms. The log and span are
 distinct records of the same operation. These results cannot establish
 unfamiliar-fault generalization, statistical significance or production-grade
-causal accuracy. Capture leases are controller-bound. Live provider
-compatibility still requires the first authorized development request.
+causal accuracy. Capture leases are controller-bound. The first authorized
+development request established live compatibility for this configuration.
