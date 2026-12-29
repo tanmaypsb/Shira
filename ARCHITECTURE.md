@@ -476,7 +476,26 @@ authorization and an owner-controlled registry. It records durable one-use
 claims before sending. Each case has one attempt, zero retries, a 30-second
 deadline and at least 65 seconds between requests. The host checks the exact
 serialized body. Billing eligibility and available quota require operator
-attestation. Only mocked transport has been verified for this benchmark.
+attestation. The frozen single-call development run passed authoritative
+verification with four correct cases, four wire sends and 6,189 total tokens.
+
+The LangGraph candidate has separate offline and guarded development
+profiles. Its investigation node calls the shared LLM session. The
+validation node terminates immediately on an accepted diagnosis, including
+explicit uncertainty. Only a typed contract rejection with supported claims,
+known citations and consistent usage can reach reconsideration. The host
+verifies the same projection in the networkless worker for every attempt.
+The model receives a fixed correction instruction and the original evidence.
+
+Offline execution allows three attempts. The live development profile allows
+two attempts, a cumulative 16,000-token reservation and a 135-second
+cooperative deadline. A 65-second receipt-to-dispatch interval applies
+within and between cases. Intra-case waiting counts toward investigation
+latency. A fresh Groq adapter checks the exact body for each call. The
+registry lock, architecture-specific claims and chained attempt receipts
+prevent automatic replay and preserve uncertain delivery. The evaluator
+reconstructs each attempt, grades the terminal result and includes all
+attempts in resource totals and per-case medians.
 
 The `b6-causal-first-v2` policy requires at least one additional supported
 cause with no loss in overall correctness or increase in unsupported causes,
@@ -485,8 +504,10 @@ security and complete measurements. Median tokens and latency must each stay
 within three times baseline, and median attempts must be at most three.
 At a baseline ceiling of two supported causes, retain the baseline. Both
 profiles must be approved and pinned before either held-out comparison run.
-The draft awaits freeze and the iterative investigator remains future work.
-See the [benchmark protocol](evaluation/causal/BENCHMARK.md).
+The development candidate has passed mocked transport tests. Its live
+accuracy and latency remain unmeasured. See the
+[benchmark protocol](evaluation/causal/BENCHMARK.md) and
+[candidate runbook](evaluation/causal/candidate/README.md).
 
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
