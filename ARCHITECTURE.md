@@ -236,8 +236,9 @@ This recommendation leaves production retrieval defaults unchanged.
 
 The `agent/` package owns the LLM boundary. Its separate Python 3.12
 environment shares compatible LangChain Core and Pydantic pins with RAG.
-The approved stack uses LangGraph for future orchestration, Groq Cloud
-with `openai/gpt-oss-120b`, and PostgreSQL for future durable checkpoints.
+The initial design proposed LangGraph orchestration and PostgreSQL for
+future durable checkpoints. The model boundary uses Groq Cloud with
+`openai/gpt-oss-120b`. The B6 comparison selected the single-call V1 default.
 Stage 1 implements the async model session only. There is no paid fallback.
 
 `LLM.complete` accepts typed messages and optional structured output or
@@ -521,7 +522,30 @@ the candidate's chained journal and all attempt receipts before adapting
 the verified outcomes in memory for the unchanged V3 gate. The comparison
 uses total per-case tokens, all attempts and full investigation latency.
 Partial execution, unverifiable security and missing measurements block a
-comparative pass. See the
+comparative pass.
+
+### V1 architecture decision
+
+The single-call investigator is the V1 default. The four held-out cases
+tied, with two supported causes per architecture and zero net gain.
+The baseline reached the causal ceiling. Under the unchanged gate, the
+candidate failed the mandatory improvement check and passed the other
+seven checks. Neither live split triggered reconsideration. LangGraph
+remains an evaluated alternative. The benchmark provides no evidence of
+an advantage from additional orchestration on these cases.
+
+The historical development verifier required an exact journal directory.
+The paired controller later added a nested held-out directory. The separate
+[coexistence verifier](evaluation/causal/candidate/verification.py)
+revalidates the development journal and accepts that child only after
+authoritative verification of the pinned pair. The evaluated implementations
+and profiles retain their original fingerprints.
+
+Runtime integration is pending. The V1 investigator will use approved
+evidence and retrieval boundaries. Direct Code and Git MCP access remains
+withheld. Limited restart and recovery verification require human approval
+and safety checks. Proposed pull requests remain subject to scope and
+safety gates. See the [results](evaluation/causal/RESULTS.md),
 [benchmark protocol](evaluation/causal/BENCHMARK.md) and
 [candidate runbook](evaluation/causal/candidate/README.md).
 
