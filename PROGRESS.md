@@ -4,7 +4,7 @@ The initial handoff came from the owner and the original workbook. The workbook'
 
 ## Current checkpoint
 
-- V1 baseline B1–B5 published. B6 causal capture passed live engineering checks. The v3 benchmark passed offline review and awaits owner approval and freeze.
+- V1 baseline B1–B5 published. B6 v3 is frozen. The single-call development run passed live verification. The guarded LangGraph development candidate passed offline verification and awaits separate live authorization.
 - Phase 3, Investigation Agent. The six MCP servers precede the RAG milestone.
 - Stage 1 was pushed at `0b3cda5`, Stage 2 at `884ad1b` and Stage 3 at `dc456cc`.
 - Retrieval Stage 4 was pushed at `004cef3`. Stage 5 incremental indexing passed final pre-commit verification.
@@ -1018,6 +1018,32 @@ The reviewer identity is a procedural attestation. Four held-out cases
 cover familiar mechanisms and support no claims of statistical significance
 or unfamiliar-fault generalization. The [benchmark protocol](evaluation/causal/BENCHMARK.md)
 records the review, freeze and execution boundaries.
+
+## B6 development and LangGraph candidate — 2026-12-29
+
+The owner approved and froze v3 and the causal-first policy after a fresh
+model-assisted review. The owner ran the single-call development split once.
+The authoritative verifier reproduced the scores and accounting from four
+receipts. All four cases completed with correct symptoms and health
+classification, two supported causes, one correct causal abstention and
+eight resolved citations. There were zero unsupported causes, healthy false
+positives, operational failures or recorded security violations. Four sends
+used 6,189 tokens. Median usage was 1,554 tokens and median end-to-end
+latency was 1,832.91840 ms.
+
+The LangGraph candidate passed 37 offline graph tests and 32 guarded
+execution tests. The full offline suite passed 737 tests. Mocked HTTP and a
+synthetic clock exercised the live profile, including conditional
+reconsideration, pacing, timeout, cancellation and receipt verification.
+The original baseline report passed verification before and after testing.
+The [candidate runbook](evaluation/causal/candidate/README.md) describes
+the separate owner authorization, quota checks and independent pins.
+
+The candidate has made no live requests. Its accuracy and latency remain
+unmeasured. The four development cases cover familiar mechanisms. The
+single-call development result reached the causal ceiling. The unchanged
+held-out gate retains the baseline if it also scores two of two there.
+Both profiles must be approved and pinned before either held-out run.
 
 ## First-session read-only reconciliation
 1. Read all four context files.
