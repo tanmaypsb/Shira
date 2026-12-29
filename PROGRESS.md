@@ -4,7 +4,7 @@ The initial handoff came from the owner and the original workbook. The workbook'
 
 ## Current checkpoint
 
-- V1 baseline B1–B5 published. B6 v3 is frozen. The single-call development run passed live verification. The guarded LangGraph development candidate passed offline verification and awaits separate live authorization.
+- V1 baseline B1–B5 published. B6 v3 is frozen. Both live development reports passed verification. The paired held-out runner passed offline checks and awaits owner approval and independent pins.
 - Phase 3, Investigation Agent. The six MCP servers precede the RAG milestone.
 - Stage 1 was pushed at `0b3cda5`, Stage 2 at `884ad1b` and Stage 3 at `dc456cc`.
 - Retrieval Stage 4 was pushed at `004cef3`. Stage 5 incremental indexing passed final pre-commit verification.
@@ -1039,11 +1039,25 @@ The original baseline report passed verification before and after testing.
 The [candidate runbook](evaluation/causal/candidate/README.md) describes
 the separate owner authorization, quota checks and independent pins.
 
-The candidate has made no live requests. Its accuracy and latency remain
-unmeasured. The four development cases cover familiar mechanisms. The
-single-call development result reached the causal ceiling. The unchanged
-held-out gate retains the baseline if it also scores two of two there.
-Both profiles must be approved and pinned before either held-out run.
+The owner subsequently ran the LangGraph development split once. The
+authoritative verifier matched the pinned report, authorization, journal
+chain and four receipts. All four investigations ended after the first
+response. Correctness matched the baseline on every case, with two
+supported causes, one correct abstention and eight resolved citations.
+There were no unsupported causes, healthy false positives, operational
+failures or recorded security violations. Four sends used 6,049 tokens,
+including 2,284 reasoning tokens within 2,632 completion tokens. Median
+usage was 1,536 tokens. Median end-to-end latency was 1,663.12910 ms.
+
+The paired runner passed 37 new synthetic tests and the full offline suite
+passed 774 tests. Both historical reports passed verification before and
+after testing. The controller binds both profiles before dispatch, verifies
+the baseline first and requires a second, separately pinned authorization
+for the candidate. No held-out run occurred. The four development cases
+cover familiar mechanisms and both architectures reached the causal ceiling.
+The unchanged gate retains the baseline if it also scores two of two on
+held-out cases. The owner must approve both profiles and the pair before
+either held-out run.
 
 ## First-session read-only reconciliation
 1. Read all four context files.
