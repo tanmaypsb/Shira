@@ -1,4 +1,4 @@
-# LangGraph development candidate
+# LangGraph development and paired held-out comparison
 
 The candidate uses the frozen B6 development views and the V3 diagnosis and
 scoring rules. The offline runner supports mock and replay. The guarded
@@ -10,7 +10,8 @@ baseline implementation remain unchanged.
 ## Execution
 
 `START → investigate → validate → END` is the ordinary path. A typed
-`invalid_diagnosis` can route through `reconsider → investigate` twice.
+`invalid_diagnosis` can route through `reconsider → investigate` twice
+offline and once in a live investigation.
 The host checks the citation audit again with the contract error isolated.
 The symptom and any cause must already be supported, all IDs must resolve,
 and usage must be complete and consistent. A healthy claim needs the exact
@@ -103,7 +104,9 @@ timestamps come from the trusted local controller. A cancellation can leave
 an unmatched claim. Preserve partial artifacts and stop. There is no resume,
 repair call, paid fallback or replacement case.
 
-### Owner procedure
+### Historical development procedure
+
+The development run is complete. Preserve its claims and receipts.
 
 Use the prepared detached capture worktree with the reviewed V3 files.
 Set `REVIEW_TREE`, `BENCH_ROOT` and `PINS` to the existing private paths.
@@ -160,7 +163,104 @@ read -r -p 'Independently retained report SHA-256: ' REPORT_SHA
 "${candidate[@]}" verify --authorization-sha256 "$AUTH_SHA" --report-sha256 "$REPORT_SHA"
 ```
 
-The candidate has passed offline verification with mocked HTTP. Its live
-accuracy and latency remain unmeasured. The development runner has no
-held-out option. Both architecture profiles require approval and independent
-pins before either held-out run.
+Both live development runs scored four correct cases, two supported causes
+and one correct abstention. The candidate made four sends with no
+reconsideration. It used 6,049 total tokens and had median end-to-end
+latency of 1,663.12910 ms. The baseline used 6,189 tokens and had median
+latency of 1,832.91840 ms. Four familiar cases cannot establish superiority.
+
+## Paired held-out procedure
+
+The separate `evaluation.causal.candidate.paired` controller uses the
+original V3 baseline and the same evaluated graph. Its candidate profile
+binds the evaluated profile and the paired controller source in the
+configuration digest. The implementation digest, prompts, model, routing
+and budgets stay fixed. The pair is a V3 `PairPlan` with the original
+manifest and rubric. The proposal reads manifest metadata only.
+
+Use the existing detached capture worktree with the reviewed V3 and
+candidate modules already present. From the published repository root,
+set `PUBLISHED_SHA`, `REVIEW_TREE`, `BENCH_ROOT` and `PINS` to the verified
+commit and existing private paths. Install only the paired controller.
+
+```bash
+set -euo pipefail
+umask 077
+AGENT_PY="$PWD/agent/.venv/bin/python"
+test "$(git rev-parse HEAD)" = "$PUBLISHED_SHA"
+test "$(git -C "$REVIEW_TREE" rev-parse HEAD)" = 47f51a4c9c3a9c005ca6b6ba333a8c115e7156ab
+git archive "$PUBLISHED_SHA" evaluation/causal/candidate/paired.py | tar -xk -C "$REVIEW_TREE"
+cd "$REVIEW_TREE"
+MANIFEST_SHA=$(cat "$PINS/v3-manifest.sha256")
+paired=("$AGENT_PY" -B -m evaluation.causal.candidate.paired --root "$BENCH_ROOT" \
+  --manifest-sha256 "$MANIFEST_SHA")
+"${paired[@]}" propose
+```
+
+Obtain explicit owner approval of the two profiles and the pair. Retain
+all three digests independently. Enter them from that record and install
+the pair once in the canonical benchmark root and registry. This step
+requires an empty held-out execution state and opens no held-out views.
+
+```bash
+read -r -p 'Baseline profile SHA-256: ' BP
+read -r -p 'Candidate profile SHA-256: ' CP
+read -r -p 'Pair SHA-256: ' PAIR
+pins=(--baseline-profile-sha256 "$BP" --candidate-profile-sha256 "$CP" --pair-sha256 "$PAIR")
+"${paired[@]}" prepare "${pins[@]}"
+```
+
+Each architecture requires separate explicit authorization. Before the
+baseline, verify the free plan, zero cost, current project and organization
+limits, no concurrent consumption and capacity for 12 requests and 91,156
+reserved tokens. Verify the minute limit against the largest permitted
+request. The baseline requires more than 380 seconds remaining before
+expiry. The candidate requires a fresh check for eight requests, 60,796
+reserved tokens and more than 800 seconds remaining. Allow additional
+local overhead and operator time. The reservation ceilings are conservative.
+The limited view cannot trigger reconsideration.
+
+Create separate owner-only JSON files outside the benchmark root and Git.
+Each requires a new UUID4 hex `authorization_id`, `manifest_sha256`,
+`pair_sha256`, the appropriate `profile_sha256`, `split` of `held-out`,
+timezone-aware `checked_at` and `expires_at`, integer `available_requests`
+and `available_tokens`, and true `free_plan_verified` and
+`zero_cost_verified` flags based on actual checks. The baseline uses
+`b6-live-authorization-v2`, four authorized requests and 30,360 authorized
+tokens. The candidate uses `b6-langgraph-held-out-v1`, eight authorized
+requests and 60,796 authorized tokens. Use `authorized_requests` and
+`authorized_tokens` for these ceilings. The candidate also requires
+`baseline_authorization_sha256` and `baseline_report_sha256` from the
+completed baseline. Save the digest of each authorization independently.
+
+```bash
+test -n "${GROQ_API_KEY:-}"
+export GROQ_API_KEY
+read -r -p 'Baseline authorization SHA-256: ' BA
+"${paired[@]}" baseline "${pins[@]}" --authorization "$BASE_AUTH" --authorization-sha256 "$BA"
+read -r -p 'Baseline report SHA-256: ' BR
+base_pins=(--baseline-authorization-sha256 "$BA" --baseline-report-sha256 "$BR")
+```
+
+Stop if the baseline is incomplete or measurements are missing. Retain its
+report digest independently. After separate candidate authorization and a
+fresh quota check, run once. The controller verifies the baseline before
+claiming candidate incidents. The variables `BASE_AUTH` and `CAND_AUTH`
+refer to the two private JSON files.
+
+```bash
+read -r -p 'Candidate authorization SHA-256: ' CA
+"${paired[@]}" candidate "${pins[@]}" "${base_pins[@]}" \
+  --authorization "$CAND_AUTH" --authorization-sha256 "$CA"
+read -r -p 'Candidate report SHA-256: ' CR
+"${paired[@]}" compare "${pins[@]}" "${base_pins[@]}" \
+  --candidate-authorization-sha256 "$CA" --candidate-report-sha256 "$CR"
+```
+
+The read-only comparison regrades both reports and uses the original
+`b6-causal-first-v2` decision. A baseline ceiling of two supported causes
+retains the baseline. Missing measurements, incomplete runs and unverified
+security block acceptance. Preserve partial records and consumed markers.
+The older standalone V3 runner permits an unpaired baseline. Use the paired
+controller for both runs because an unpaired execution cannot enter this
+comparison or be replaced.
