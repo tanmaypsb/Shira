@@ -2,10 +2,11 @@
 
 Shira investigates incidents in a controlled e-commerce microservice lab.
 It collects evidence from Gateway and Orders, checks what the observations
-support and evaluates structured diagnoses. The current milestone is an
-offline-verified one-call causal benchmark. The draft awaits owner approval
-and freeze. Live causal model evaluation and the iterative LangGraph
-investigator are future work.
+support and evaluates structured diagnoses. The B6 causal benchmark is
+frozen. The single-call investigator completed all four live development
+cases correctly, including both supported causes and the required abstention.
+The guarded LangGraph candidate has passed offline tests. Its live accuracy
+and latency remain unmeasured.
 
 ## What the benchmark measures
 
@@ -40,14 +41,16 @@ Use the existing agent environment and Bubblewrap user namespaces.
 agent/.venv/bin/python -B -m pytest -q -p no:cacheprovider --tb=short agent/tests evaluation/capture/tests/test_capture.py evaluation/baseline/tests evaluation/causal/tests
 ```
 
-The offline suite passed **668 tests**, including **105 benchmark tests**.
+The offline suite passed **737 tests**, including **69 candidate tests**.
 Separate model-assisted reviews and regression checks closed six findings
 covering comparison, disclosure, scoring, citations, usage and response
-consistency. The Groq transport was tested with mocked HTTP. Live compatibility
-remains unverified. The guarded runner requires a frozen manifest, separate
-authorization for each split, durable one-use markers and operator verification
-of zero-cost eligibility and quota.
+consistency. The candidate stops on a valid first answer and allows a
+second live attempt only for a recoverable contract error. Its guarded
+transport was tested with mocked HTTP. Live execution requires separate
+authorization, independent pins, durable one-use markers and operator
+verification of zero-cost eligibility and quota.
 
 See the [architecture](ARCHITECTURE.md), [progress record](PROGRESS.md),
-[causal capture runbook](evaluation/causal/README.md) and
-[benchmark protocol](evaluation/causal/BENCHMARK.md).
+[causal capture runbook](evaluation/causal/README.md),
+[benchmark protocol](evaluation/causal/BENCHMARK.md) and
+[LangGraph development runbook](evaluation/causal/candidate/README.md).
