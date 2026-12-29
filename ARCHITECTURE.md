@@ -504,8 +504,24 @@ security and complete measurements. Median tokens and latency must each stay
 within three times baseline, and median attempts must be at most three.
 At a baseline ceiling of two supported causes, retain the baseline. Both
 profiles must be approved and pinned before either held-out comparison run.
-The development candidate has passed mocked transport tests. Its live
-accuracy and latency remain unmeasured. See the
+The live development candidate tied the baseline on all four cases. Each
+accepted the first response. The candidate used 6,049 tokens and had median
+end-to-end latency of 1,663.12910 ms. These four observations establish
+development behavior with no evidence of a comparative advantage.
+
+The paired controller derives the held-out candidate configuration from the
+evaluated live profile and the controller source. It preserves the graph,
+prompt, model, routing and investigation budgets. Before either run, the
+owner pins the manifest, both profiles and the pair. The controller stores
+the pair once in the canonical root and the private registry. The baseline
+runs first under its existing authorization. The candidate requires a fresh
+authorization bound to the verified baseline report and authorization pins.
+Each architecture claims its own incident groups. The evaluator verifies
+the candidate's chained journal and all attempt receipts before adapting
+the verified outcomes in memory for the unchanged V3 gate. The comparison
+uses total per-case tokens, all attempts and full investigation latency.
+Partial execution, unverifiable security and missing measurements block a
+comparative pass. See the
 [benchmark protocol](evaluation/causal/BENCHMARK.md) and
 [candidate runbook](evaluation/causal/candidate/README.md).
 
