@@ -3,10 +3,10 @@
 Shira investigates incidents in a controlled e-commerce microservice lab.
 It collects evidence from Gateway and Orders, checks what the observations
 support and evaluates structured diagnoses. The B6 causal benchmark is
-frozen. The single-call investigator completed all four live development
-cases correctly, including both supported causes and the required abstention.
-The guarded LangGraph candidate has passed offline tests. Its live accuracy
-and latency remain unmeasured.
+frozen. The single-call and LangGraph investigators each completed all four
+live development cases correctly, including both supported causes and the
+required abstention. Both used one request per case. The held-out comparison
+awaits owner approval and independent pins.
 
 ## What the benchmark measures
 
@@ -41,16 +41,16 @@ Use the existing agent environment and Bubblewrap user namespaces.
 agent/.venv/bin/python -B -m pytest -q -p no:cacheprovider --tb=short agent/tests evaluation/capture/tests/test_capture.py evaluation/baseline/tests evaluation/causal/tests
 ```
 
-The offline suite passed **737 tests**, including **69 candidate tests**.
+The offline suite passed **774 tests**, including **37 paired-run tests**.
 Separate model-assisted reviews and regression checks closed six findings
 covering comparison, disclosure, scoring, citations, usage and response
 consistency. The candidate stops on a valid first answer and allows a
-second live attempt only for a recoverable contract error. Its guarded
-transport was tested with mocked HTTP. Live execution requires separate
+second live attempt only for a recoverable contract error. The paired
+runner was tested with mocked HTTP. Held-out execution requires separate
 authorization, independent pins, durable one-use markers and operator
 verification of zero-cost eligibility and quota.
 
 See the [architecture](ARCHITECTURE.md), [progress record](PROGRESS.md),
 [causal capture runbook](evaluation/causal/README.md),
 [benchmark protocol](evaluation/causal/BENCHMARK.md) and
-[LangGraph development runbook](evaluation/causal/candidate/README.md).
+[LangGraph and paired comparison runbook](evaluation/causal/candidate/README.md).
