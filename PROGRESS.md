@@ -4,7 +4,7 @@ The initial handoff came from the owner and the original workbook. The workbook'
 
 ## Current checkpoint
 
-- V1 baseline B1–B5 published. B6 v3 is frozen. Both live development reports passed verification. The paired held-out runner passed offline checks and awaits owner approval and independent pins.
+- V1 baseline B1–B5 published. B6 measurement and architecture selection are complete. The frozen causal-first comparison retained the single-call investigator as the V1 default. Operational integration is pending.
 - Phase 3, Investigation Agent. The six MCP servers precede the RAG milestone.
 - Stage 1 was pushed at `0b3cda5`, Stage 2 at `884ad1b` and Stage 3 at `dc456cc`.
 - Retrieval Stage 4 was pushed at `004cef3`. Stage 5 incremental indexing passed final pre-commit verification.
@@ -1053,11 +1053,39 @@ The paired runner passed 37 new synthetic tests and the full offline suite
 passed 774 tests. Both historical reports passed verification before and
 after testing. The controller binds both profiles before dispatch, verifies
 the baseline first and requires a second, separately pinned authorization
-for the candidate. No held-out run occurred. The four development cases
+for the candidate. At that checkpoint, held-out execution was pending. The four development cases
 cover familiar mechanisms and both architectures reached the causal ceiling.
 The unchanged gate retains the baseline if it also scores two of two on
 held-out cases. The owner must approve both profiles and the pair before
 either held-out run.
+
+## B6 comparative evaluation closed — 2026-12-29
+
+The owner completed both held-out runs with separate authorizations and
+independent pins. The four cases tied, with zero net causal gain. Both
+architectures reached the 2/2 causal ceiling. The unchanged policy retained
+the single-call baseline as the V1 default. LangGraph remains an evaluated
+alternative. The [B6 results](evaluation/causal/RESULTS.md) contain the
+measurements, decision and limitations.
+
+The original candidate development verifier rejected the later held-out
+subdirectory. The separate read-only coexistence verifier checks the pinned
+paired execution and exact development journal. All four reports passed
+verification, and the comparison reproduced the owner's result. The
+evaluated code, profiles and retained records stayed unchanged. The 23
+focused tests and all 797 affected offline tests passed.
+
+Eight incidents produced 16 architecture-case evaluations, 16 sends and
+24,552 consumed tokens. All 16 recorded worker isolation checks passed.
+No live reconsideration occurred. The earlier B5 validation failures
+remain part of the historical record.
+
+Next, integrate the selected investigator into the operational incident
+workflow, then integrate approved retrieval and evidence boundaries.
+Validate safety and reliability before implementing limited, human-approved
+restart and recovery verification. Complete documentation, demonstration
+and V1 release afterward. Direct Code and Git MCP access remains withheld.
+Proposed pull requests require separate scope and safety checks.
 
 ## First-session read-only reconciliation
 1. Read all four context files.
