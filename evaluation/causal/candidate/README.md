@@ -1,5 +1,9 @@
 # LangGraph development and paired held-out comparison
 
+The owner completed both live splits. The [results](../RESULTS.md) record
+the single-call selection. The execution instructions document the
+historical procedure. Preserve the consumed claims and receipts.
+
 The candidate uses the frozen B6 development views and the V3 diagnosis and
 scoring rules. The offline runner supports mock and replay. The guarded
 development runner uses Groq with an independently pinned live profile.
@@ -155,8 +159,9 @@ export GROQ_API_KEY
 "${candidate[@]}" live --authorization "$AUTH" --authorization-sha256 "$AUTH_SHA"
 ```
 
-Retain the printed report SHA-256 separately. Verify the report without
-another provider request.
+Retain the printed report SHA-256 separately. The original command verifies
+the development-only inventory. For both splits together, use the
+[read-only coexistence procedure](#read-only-verification-after-both-runs).
 
 ```bash
 read -r -p 'Independently retained report SHA-256: ' REPORT_SHA
@@ -264,3 +269,49 @@ security block acceptance. Preserve partial records and consumed markers.
 The older standalone V3 runner permits an unpaired baseline. Use the paired
 controller for both runs because an unpaired execution cannot enter this
 comparison or be replaced.
+
+## Read-only verification after both runs
+
+The original development verifier requires an exact directory listing. The
+paired controller adds a `held-out` subdirectory after development. Use
+`verification.verify_development` for the combined inventory. It requires
+the pinned pair and both held-out authorizations and reports, verifies the
+comparison, then checks every development claim and receipt. The historical
+execution modules retain their original fingerprints.
+
+For the completed benchmark, run from the prepared capture worktree.
+Set `SOURCE_ROOT` to the published checkout, `AGENT_PY` to its existing
+agent interpreter, `BENCH_ROOT` to the canonical benchmark root and
+`PINS` to the independent owner pins. The command imports the separate
+verification module from the published checkout without copying it into
+the historical worktree. It requires no provider credentials.
+
+```bash
+env -u GROQ_API_KEY "$AGENT_PY" -B - "$SOURCE_ROOT" "$BENCH_ROOT" "$PINS" <<'PY'
+from pathlib import Path
+from sys import argv
+import evaluation.causal.candidate as package
+from evaluation.causal import benchmark as b, runner as v3
+from evaluation.causal.candidate import paired
+
+source, root, pins = map(Path, argv[1:])
+package.__path__.append(str(source / "evaluation/causal/candidate"))
+from evaluation.causal.candidate import verification
+
+def pin(name):
+    return (pins / ("v3-" + name + ".sha256")).read_text().strip()
+
+manifest = pin("manifest")
+pair = verification.PairPins(*(pin("heldout-" + name) for name in (
+    "baseline-profile", "candidate-profile", "pair", "baseline-authorization",
+    "baseline-report", "candidate-authorization", "candidate-report")))
+baseline_pin = "6d94c6d8701917495abe233fd7bfe35c54685a32adc859e2253bbe7d3ba76f75"
+candidate_pin = "584358955286b11856e4073093d7b9f5339e39c417ea6c0c233d4ed408471526"
+baseline = b.read(root / "runs/development.json", v3.Report, baseline_pin)
+v3.verify_report(root, manifest, baseline, baseline_pin)
+verification.verify_development(root, manifest, pin("langgraph-live-profile"),
+                                pin("langgraph-development-authorization"), candidate_pin, pair_pins=pair)
+result = paired.compare(root, manifest, *pair)
+print({key: value for key, value in result.items() if key != "pairs"})
+PY
+```
