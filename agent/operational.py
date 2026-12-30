@@ -72,8 +72,7 @@ class Report(Record):
                 if (isinstance(self.evidence, single.ProjectedReference) != (self.observed_status == 200)
                         or not outcome.worker_verified):
                     raise ValueError("Inconsistent projected evidence")
-                user = Message("user", json.dumps(self.evidence.model_dump(mode="json")))
-                if fingerprint(Request((Message("system", single.PROMPT), user), single.Answer)) != outcome.request_sha256:
+                if fingerprint(self._request()) != outcome.request_sha256:
                     raise ValueError("Changed projection")
                 ids = ({self.evidence.id} if isinstance(self.evidence, single.ProjectedReference)
                        else {fact.id for fact in self.evidence.facts})
@@ -85,6 +84,10 @@ class Report(Record):
         if self.validation != validation:
             raise ValueError("Inconsistent validation")
         return self
+
+    def _request(self):
+        user = Message("user", json.dumps(self.evidence.model_dump(mode="json")))
+        return Request((Message("system", single.PROMPT), user), single.Answer)
 
 
 def _mock(view):
@@ -106,6 +109,10 @@ def _mock(view):
 
 async def investigate(trigger: Manual, provider: MockProvider | ReplayProvider | Literal["mock", "live"]) -> Report:
     """One fresh scope, one bounded collection, and at most one independently validated response."""
+    return await _run(trigger, provider)
+
+
+async def _run(trigger, provider, *, enrichment=None):
     trigger = Manual.parse(trigger)
     if type(provider) is MockProvider or (type(provider) is str and provider == "mock"):
         mode = "mock"
@@ -158,7 +165,9 @@ async def investigate(trigger: Manual, provider: MockProvider | ReplayProvider |
             # that the investigator will project and independently verify.
             data = single.prepare(view).messages[-1].content
             projection = single.WorkerInput.model_validate_json('{"evidence":' + data + '}').evidence
-            if mode == "groq":
+            if enrichment is not None:
+                result = await enrichment.investigate(view, projection, _mock(view) if type(provider) is str else provider)
+            elif mode == "groq":
                 # Only an explicit host authorization can construct a fresh live adapter.
                 result = await single._execute(view, GroqProvider(single.SETTINGS, baseline=True))
             else:
@@ -170,7 +179,8 @@ async def investigate(trigger: Manual, provider: MockProvider | ReplayProvider |
             failure = "isolation"
     validation = "accepted" if not failure else "rejected" if failure == "validation" else "not_run"
     elapsed = monotonic() - started
-    report = Report(scope=collection.scope, provider=mode, collection=status, observed_status=observation,
+    report_type = Report if enrichment is None else enrichment.report
+    report = report_type(scope=collection.scope, provider=mode, collection=status, observed_status=observation,
                     reads=tuple(Read(source=k, status=v) for k, v in collection.reads.items()),
                     search_count=collection.search_count,
                     evidence_gap=collection.gap if status == "insufficient" else None,
