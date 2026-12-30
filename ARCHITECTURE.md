@@ -541,13 +541,39 @@ revalidates the development journal and accepts that child only after
 authoritative verification of the pinned pair. The evaluated implementations
 and profiles retain their original fingerprints.
 
-Runtime integration is pending. The V1 investigator will use approved
-evidence and retrieval boundaries. Direct Code and Git MCP access remains
+The single-call V1 investigator uses approved
+evidence boundaries. Direct Code and Git MCP access remains
 withheld. Limited restart and recovery verification require human approval
 and safety checks. Proposed pull requests remain subject to scope and
 safety gates. See the [results](evaluation/causal/RESULTS.md),
 [benchmark protocol](evaluation/causal/BENCHMARK.md) and
 [candidate runbook](evaluation/causal/candidate/README.md).
+
+### C1 manual investigation
+
+The host scopes one recent Gateway `GET /orders` request and issues a
+fresh incident identity. A networkless MCP worker uses fixed Health,
+Metrics, Logs and Traces operations. One scoped search candidate can
+authorize one lookup. For HTTP 500, the host alone can make a bounded
+Orders Loki read with the same interval. The investigator worker receives
+only the approved B6 projection. Only the host mediates provider access
+and validates the diagnosis and citations. No tool calls or retrieval
+expansion come from the model.
+
+The [C1 runbook](agent/README.md#c1-manual-investigation) records the
+local checks. A loopback Gateway URL required a C1-specific normalization
+before applying the original HTTP chain validator. Compose uses the
+operational Orders entrypoint for the list request. It wraps the existing
+middleware and session in a bounded HTTP span and records checkout, read
+and nonempty serialization as direct children. It suppresses automatic
+SQL telemetry for this session and preserves the original exceptions.
+The B6 image builder still verifies the original Orders source.
+
+The local mock check reached the isolated investigator and returned an
+accepted healthy diagnosis. Critical evidence came from the linked HTTP
+responses, checkout and successful read. The direct Orders Loki failure
+path remains synthetic-only. Neither this check nor the frozen comparison
+establishes operational accuracy across other incidents.
 
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
