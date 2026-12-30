@@ -4,7 +4,7 @@ The initial handoff came from the owner and the original workbook. The workbook'
 
 ## Current checkpoint
 
-- V1 baseline B1–B5 published. B6 measurement and architecture selection are complete. The frozen causal-first comparison retained the single-call investigator as the V1 default. Operational integration is pending.
+- V1 baseline B1–B5 published. B6 selected the single-call investigator as the V1 default. C1 passed local mock acceptance for Gateway `GET /orders`.
 - Phase 3, Investigation Agent. The six MCP servers precede the RAG milestone.
 - Stage 1 was pushed at `0b3cda5`, Stage 2 at `884ad1b` and Stage 3 at `dc456cc`.
 - Retrieval Stage 4 was pushed at `004cef3`. Stage 5 incremental indexing passed final pre-commit verification.
@@ -1086,6 +1086,51 @@ Validate safety and reliability before implementing limited, human-approved
 restart and recovery verification. Complete documentation, demonstration
 and V1 release afterward. Direct Code and Git MCP access remains withheld.
 Proposed pull requests require separate scope and safety checks.
+
+## C1 operational review — 2026-12-29
+
+The [manual workflow](agent/README.md#c1-manual-investigation) reused the
+single-call prompt and validator. Review tightened the host-only Orders
+query, request correlation, report binding, pipe deadlines and cancellation.
+The local deployment started from a stopped state and returned to that
+state. Three ordinary Gateway requests returned HTTP 200. The first
+search was empty. The second found a trace and exposed a Gateway authority
+mismatch. After the exact loopback alias correction, the third confirmed
+the linked HTTP responses and stopped on missing read evidence.
+
+The focused C1 suite passed 55 tests and the full affected offline suite
+passed 852 tests with credentials removed and external networking blocked.
+The 50 ms timeout regression passed. The frozen B5 and B6 records,
+implementation fingerprints, owner pins and planning-file hashes matched.
+
+All three mock-mode reports were structurally valid. No inference was
+reached. No provider sends, fault activations or benchmark reruns occurred.
+Publication requires a complete local investigation. The next decision is
+whether to authorize narrow Orders operation instrumentation and repeat
+bounded local acceptance. C2 retrieval and remediation remain deferred.
+
+## C1 operational acceptance — 2026-12-30
+
+The Orders Compose command now selects a dedicated operational entrypoint.
+The original application file remains pinned by the historical image builder.
+The list path uses one session connection, one ordered read and the original
+serializer. An empty result skips serialization. The eight networkless
+Orders tests exercised actual SQLAlchemy transaction events, OpenTelemetry
+parentage, exception propagation and disclosure with disposable data.
+
+One Gateway request returned HTTP 200. After 19 seconds, the 30-second
+mock investigation found exactly one candidate. The host verified the
+HTTP chain, peer, successful checkout and `read_ok`. The isolated worker
+and validator accepted a healthy diagnosis with one citation, one mock
+attempt and zero wire sends. The total was 1,792.62 ms. The deployment
+returned to its stopped state. Metric counter pairs were unavailable.
+The [runbook](agent/README.md#c1-manual-investigation) records the limits.
+
+The approved RAG snapshot still points to the original Orders file and an
+earlier Compose configuration. Before C2, review the new entrypoint and
+Compose revision explicitly. Keep the previous corpus and its approvals
+intact until a separately reviewed update. No live faults, model requests,
+RAG changes or remediation occurred.
 
 ## First-session read-only reconciliation
 1. Read all four context files.
