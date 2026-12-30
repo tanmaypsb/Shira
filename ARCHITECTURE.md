@@ -575,6 +575,25 @@ responses, checkout and successful read. The direct Orders Loki failure
 path remains synthetic-only. Neither this check nor the frozen comparison
 establishes operational accuracy across other incidents.
 
+### C2 opt-in retrieval
+
+The [C2 runtime](agent/README.md#c2-opt-in-operational-retrieval) keeps the
+single-call investigator and C1 evidence validator. After collection the
+host selects a fixed Orders query from validated operations. A separate
+CPU subprocess verifies the independently pinned generation and runs one
+E5 and BM25 search with reciprocal rank fusion. It checks the complete
+server-backed vector inventory before and after the search. The process
+returns only a typed result. The networkless investigator receives the
+approved `reads_database` summary with an opaque `ctx_` citation. Only
+`ev_` citations can support symptoms and causes.
+
+Ordinary unavailability or timeout falls back to C1. Integrity failures
+stop before inference. The first generation reused the legacy vectors and
+retained the original corpus and approval boundaries. The local mock
+accepted the context and healthy diagnosis without fallback. C2 uses a
+separate prompt and report contract. The frozen evaluation covers the
+original investigator only.
+
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
 
