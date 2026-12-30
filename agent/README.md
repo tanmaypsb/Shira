@@ -354,3 +354,183 @@ usage, response validation and single-send behavior with explicitly
 authorized live verification. The Stage 1 smoke test covered a different
 schema. B3 makes no live accuracy claim. See the
 [offline evaluator](../evaluation/baseline/README.md).
+
+## C1 manual investigation
+
+Run from the repository root in WSL with the existing Python 3.12 agent environment,
+Bubblewrap user namespaces and the existing MCP environment at
+`mcp-servers/health/.venv` (Python 3.14, MCP 1.30.0). The manual entrypoint
+uses the local Gateway, Prometheus, Loki and Tempo endpoints on loopback
+ports 8000, 9090, 3100 and 3200. It opens no Docker socket. The operator
+must trust these local sources and their service labels.
+
+For a running-deployment check, use Docker Desktop with WSL integration
+and the existing Compose services. Gateway depends on Orders, Payments,
+Inventory and Tempo. Orders requires PostgreSQL. Prometheus, Loki and
+Alloy provide metrics and logs. Check readiness before using an existing
+recent request. The CLI does not create workload traffic or inject faults.
+Rebuild Orders after changing its Python source. The Compose command selects
+`app.operational:app` under `opentelemetry-instrument`.
+
+```bash
+docker compose build orders
+docker compose up -d --no-build --wait --wait-timeout 90 gateway prometheus loki alloy
+```
+
+Wait for HTTP 200 from Gateway and Orders `/health`, Prometheus
+`/-/ready`, and Loki and Tempo `/ready`. Allow time for telemetry ingestion
+after a single ordinary Gateway `GET /orders`. Multiple requests in the
+same observation window can make the evidence ambiguous.
+
+```bash
+env -u GROQ_API_KEY agent/.venv/bin/python -B -m agent.operational --lookback-seconds 30 --mock
+```
+
+The command reads current local telemetry. `--mock` generates a synthetic
+answer from the approved evidence and runs the normal isolation, accounting
+and validation path. It makes no model network request. `--live` requires an
+explicit operator decision, approved disclosure and a host-only credential.
+It permits a single Groq attempt. The operator remains responsible for cost
+and quota approval. The local deployment checks used mock mode exclusively.
+
+For a fully offline run with synthetic backends and no running services,
+use the following command. It exercises both real networkless workers and
+the mock and replay providers. The replay test reproduces the exact
+synthetic projection in a disposable directory. A replay from a different
+request fingerprint fails closed.
+
+```bash
+unshare --user --map-current-user --net env -i HOME="$HOME" PATH=/usr/bin:/bin \
+  agent/.venv/bin/python -B -m pytest -q -p no:cacheprovider --tb=short agent/tests/test_operational.py
+```
+
+Run the Orders tests in the built service image with no network, storage
+mounts for data or exporters. The tests use in-memory SQLite and synthetic
+exceptions. They need only the image's existing runtime packages.
+
+```bash
+docker run --rm --pull=never --network none --read-only \
+  --env DATABASE_URL=sqlite:// --env OTEL_TRACES_EXPORTER=none \
+  --env OTEL_LOGS_EXPORTER=none --env OTEL_METRICS_EXPORTER=none \
+  --mount type=bind,src="$PWD/apps/orders/tests",dst=/tests,readonly \
+  --entrypoint opentelemetry-instrument shira-orders:latest \
+  python -B -m unittest discover -s /tests -v
+```
+
+### Scope and evidence
+
+The host assigns a fresh incident UUID. The lookback is 1–45 seconds. A
+timed Gateway health check closes the window within 15 seconds of the
+trigger. The resulting interval is at most 60 seconds. Only Gateway
+`GET /orders` and its Orders dependency are eligible. The host uses the
+existing networkless MCP sessions and exact broker query checks for
+health, three metric reads, Gateway access logs and trace search. Only
+one in-window candidate can authorize one lookup. Empty or ambiguous
+searches cannot authorize a caller-supplied ID.
+The host accepts the exact Gateway server URL
+`http://127.0.0.1:8000/orders` as a local alias of the Compose service.
+The original trace remains the source for provenance. This alias does
+not apply to Orders or to any other route, port or query string.
+
+The scoped Logs MCP tool covers Gateway only. For an eligible HTTP 500,
+the trusted host also issues one fixed read-only Loki query for Orders
+access and structured operation records in the same window. The host
+checks the service, route, status, peer, timestamp, trace, parent chain
+and operation relationships. It binds distinct source records to opaque
+citations. The broker refuses redirects and does not use environment
+proxies. An individual backend response is limited to 256 KiB. The host
+rejects a saturated 20-record Orders log response. Raw data
+and source identifiers stay in memory on the trusted side of the model
+boundary.
+
+The diagnosis concerns the selected request. A healthy result requires
+both HTTP 200 observations and a successful checkout and read. A matched
+Orders access response establishes HTTP 500. The existing causal validator
+requires both an operation span and its matching structured log for
+attribution. An exception also requires the preceding successful read.
+With only the supported symptom, the cause remains inconclusive. Missing
+mandatory evidence stops before inference. The workflow covers only
+Gateway `GET /orders` with HTTP 200 or 500. Other services, routes,
+status codes, latency and broader availability incidents remain outside
+the supported diagnosis scope.
+
+### Orders operation evidence
+
+The [operational entrypoint](../apps/orders/app/operational.py) handles
+only the list request. It reuses the original middleware, session factory,
+model and serializer. The original app serves lifecycle and other routes.
+The list handler explicitly acquires the session connection once. The
+ordered, limited read uses that same connection and transaction. The
+session context still closes the transaction and returns the connection.
+
+| Span | Success | Failure evidence |
+|---|---|---|
+| `orders.checkout` | OK after acquisition | `connection_error` for a qualifying psycopg connectivity error wrapped by SQLAlchemy |
+| `orders.read` | OK and `shira.result=read_ok` after materialization | ERROR without a checkout attribution |
+| `orders.serialization` | OK after serializing nonempty rows | `exception` when the serializer raises |
+
+An empty read returns `[]` with no serialization span. A classified failure
+sets `shira.result` and emits a distinct JSON line with only `event`, `trace`,
+`span` and `time_ns`. The original exception propagates. Operations are
+children of the Orders HTTP server span. Only the HTTP response has a
+status code. The list path suppresses automatic SQL spans, avoids duplicate
+FastAPI tracing and omits exception details from its spans and Uvicorn
+error record. Trace correlation stays local.
+
+### Result and limits
+
+`agent.operational.investigate(Manual(lookback_seconds=30), provider)`
+accepts a trusted `MockProvider` or `ReplayProvider`, or the explicit host
+mode `"mock"` or `"live"`. Each invocation has its own scope, collection
+and LLM session. There is no persistence, automatic resume or cross-run
+deduplication. The CLI emits one `c1-operational-v1` JSON report and exits
+zero for an accepted diagnosis, including a valid causal abstention.
+
+The report records per-source availability, the scoped search count when
+available, a typed evidence gap when identified, collection and validation
+states, the observed HTTP status, failure category, and collection and
+total durations. Accepted results include typed evidence that resolves
+the citations. The nested investigation records the diagnosis or safe
+failure, attempts, sends, estimated input, usage, conservative charges,
+worker verification and provider latency. A null investigation means
+no model attempt was made. No rejected model text or raw telemetry is
+stored. OpenTelemetry receives bounded outcome labels and durations.
+
+Collection has a 20-second cooperative deadline. The existing B6 single-call
+investigator then has 30 seconds including worker verification, with one
+attempt and zero retries. The limits are 12,000 estimated input tokens,
+4,096 completion tokens and 16,096 total tokens. Reasoning is counted
+within completion. Missing usage retains the reservation. The host uses
+the original B6 prompt, diagnosis schema and deterministic validator. The
+operational adapter does not load a benchmark manifest, judgment or private
+capture. Its collection path is outside the B6 comparison.
+
+### Local deployment findings
+
+The three pre-instrumentation checks and the subsequent acceptance check
+returned HTTP 200. Each investigation observed health and Gateway access
+logs. The three metric queries yielded no eligible counter pairs in each
+window. Prometheus scrapes every 20
+seconds, and the scoped parser requires a baseline sample near the start
+of the window. Empty metrics do not establish zero traffic or errors.
+
+| Attempt | Lookback / ingestion wait | Search candidates | Result |
+|---|---|---:|---|
+| 1 | 30 s / 10 s | 0 | No lookup authorized |
+| 2 | 45 s / 24 s | 1 | Gateway loopback URL rejected by the lab hostname check |
+| 3 | 30 s / 19 s | 1 | HTTP chain and peer matched after the C1 alias correction. Required read evidence missing |
+
+The three earlier reports stopped before inference. Tempo discovery can
+return an empty result even when Gateway access logs are available.
+
+On 2026-12-30, one request with a 30-second lookback and 19-second
+ingestion wait completed the instrumented check. One candidate authorized
+one lookup. The Gateway and Orders HTTP chain, access peer, checkout and
+read matched. There was no serialization span. The worker verified the
+projection and the host accepted a healthy diagnosis with one citation,
+one mock attempt and zero wire sends. Collection took 1,261.15 ms,
+investigation 509.63 ms and total elapsed time 1,792.62 ms.
+
+The result establishes local mock acceptance for this workload. The
+failure-specific Orders Loki path and causal classifications were tested
+with synthetic evidence. Live operational model accuracy remains unmeasured.
