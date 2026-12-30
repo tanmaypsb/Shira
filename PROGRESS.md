@@ -1132,6 +1132,46 @@ Compose revision explicitly. Keep the previous corpus and its approvals
 intact until a separately reviewed update. No live faults, model requests,
 RAG changes or remediation occurred.
 
+## C2 operational retrieval acceptance — 2026-12-30
+
+The owner approved one adoption from the unchanged snapshot
+`b9309538517c066fc47f463ba5e78e4de9874d9a`. A stopped-volume backup
+restored to isolated storage and passed the legacy audit. Adoption reused
+all 125 vectors with zero document embeddings. The owner independently
+verified and retained the generation and manifest pins. Both collections
+matched the original exact vector inventory before and after the search.
+The approved source ranges and disclosure policy stayed unchanged.
+
+The Python in-memory cosine search normalized stored vectors in place.
+The isolated Qdrant server preserved its exact digest across repeated
+searches, client reopening and a restart. The C2 adapter now verifies
+the entire inventory after retrieval as well as at pin time.
+
+Loki initially returned 503 during readiness checks. No workload ran
+until the endpoints were ready. One Gateway request returned 200. After
+19 seconds of ingestion, the host verified one trace, the HTTP chain,
+access peer and timing, checkout and read. The metric pairs were empty.
+The isolated investigator accepted one `reads_database` summary from five
+results and returned a validated healthy diagnosis with one mock attempt,
+zero external sends and no fallback. Collection took 1,436.26 ms, cold
+retrieval 18,606.28 ms and investigation 246.84 ms. The report total was
+20,292.46 ms. The deployment returned to its stopped state.
+
+The retrieval timeout test now starts from a validated synthetic view.
+The graph timeout test controls setup time and synchronizes cancellation
+with provider entry. Both retain real asyncio timeouts and passed five
+repeated checks. Disabling timeouts in a disposable process failed both
+tests. Four legacy CLI cases needed separate fixture repositories once the
+checkout had an active generation.
+
+The full offline agent and evaluation suite passed 890 tests. The RAG
+suite passed 261 tests with four opt-in live tests skipped. The focused
+C2 counts were 38 agent and 12 retrieval tests. All dependency pins and
+both dependency checks passed. The historical benchmarks, retained
+artifacts and planning files matched. The [C2 runbook](agent/README.md#c2-opt-in-operational-retrieval)
+records the local check, recovery procedure and limitations. No live
+model requests, benchmark reruns or corpus expansion occurred.
+
 ## First-session read-only reconciliation
 1. Read all four context files.
 2. Inspect git status, relevant history and repository layout (avoid secrets and generated data).
