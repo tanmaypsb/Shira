@@ -5,6 +5,7 @@ import json
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 import pytest
 
@@ -182,20 +183,32 @@ def test_timeout_and_cancel(data, monkeypatch):
     monkeypatch.setattr(ai, "_isolated", lambda *args: None)
     monkeypatch.setattr(graph, "OVERALL_SECONDS", 0.05)
     calls = []
+    # Control only the graph's accounting clock during compilation and
+    # scheduling. asyncio still enforces the real 50 ms provider deadline.
+    real_clock = graph.time.monotonic
+    started = real_clock()
+    monkeypatch.setattr(graph, "time", SimpleNamespace(monotonic=lambda: real_clock() if calls else started))
+    entered = asyncio.Event()
 
     async def blocked(self, request):
         calls.append(request)
-        await asyncio.sleep(10)
+        entered.set()
+        await asyncio.Event().wait()
 
     monkeypatch.setattr(MockProvider, "attempt", blocked)
-    result = execute(view, reply(answer))
+    async def timeout():
+        return await asyncio.wait_for(graph.investigate(view, MockProvider(reply(answer)),
+                                                        wire_bytes=b.wire_bytes), 2)
+
+    result = asyncio.run(timeout())
     assert result.terminal.failure == "timeout" and len(calls) == 1
+    assert result.attempts == 1 and result.terminal.provider_ms >= 50
     monkeypatch.setattr(graph, "OVERALL_SECONDS", 95.0)
+    entered.clear()
 
     async def cancel():
         task = asyncio.create_task(graph.investigate(view, MockProvider(reply(answer)), wire_bytes=b.wire_bytes))
-        while len(calls) < 2:
-            await asyncio.sleep(0.001)
+        await asyncio.wait_for(entered.wait(), 2)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
