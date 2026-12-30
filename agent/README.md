@@ -534,3 +534,216 @@ investigation 509.63 ms and total elapsed time 1,792.62 ms.
 The result establishes local mock acceptance for this workload. The
 failure-specific Orders Loki path and causal classifications were tested
 with synthetic evidence. Live operational model accuracy remains unmeasured.
+
+## C2 opt-in operational retrieval
+
+C1 remains available through `agent.operational`. C2 uses
+`agent.operational_rag` with a trusted, independently retained generation ID
+and **canonical manifest digest**. It accepts mock and exact offline replay.
+The two paths share C1 collection, the structured answer schema, and host
+validation. The B6 measurements apply to the original single-call prompt.
+C2 has a separate prompt and has no measured live-model accuracy.
+
+### Scope, budgets and disclosure
+
+C2 runs only after a valid C1 view of Gateway → Orders `GET /orders`.
+The trusted host selects one of four fixed suffixes (`read`, `checkout`,
+`serialization`, `response`) from the verified workload and operation facts.
+The query is `Orders GET /orders list_orders database read <suffix>`, at most
+64 ASCII bytes and subject to the existing 128-token query limit. It carries
+no logs, identifiers, model text or incident-specific free text.
+
+The host runs a separate, short-lived RAG process in `rag/.venv` with a
+minimal environment, local-only CPU E5 and the existing loopback Qdrant
+client on port 6333. Only the lookup selector and generation pin cross that
+boundary. The process checks the active pointer, pinned manifest, exact
+approved policy, token limits, corpus and vector inventory. It runs one
+hybrid search for Orders code with 20 candidates per branch, RRF constant
+60 and five results. Before releasing any context it verifies the complete
+stored inventory against the same digest again. MiniLM stays off. The reply
+is limited to 4 KiB. Duplicate JSON fields are rejected at the subprocess
+and worker response boundaries.
+
+The original warm RRF p95 was 62.411 ms and separate pin p95 was 760.059 ms.
+The 60-second retrieval limit includes process startup, model loading and
+verification. A cold CPU load alone took 51.779 seconds in a disposable
+check. These are separate measurements. On timeout the host terminates the
+retrieval process and uses C1. Collection retains its 20-second limit and
+investigation its 30-second deadline, including worker verification.
+The phase budgets total 110 seconds plus process cleanup and report assembly.
+The request retains the 12,000 estimated input and 4,096 completion limits,
+one attempt and zero retries. The augmented request can add at most 512
+estimated input tokens, including its prompt suffix and JSON envelope.
+
+Only the reviewed `reads_database` summary of the original Orders listing
+can cross the disclosure boundary. `ReviewedRag` checks the entire approved
+corpus and the exact listing chunk. All hits must match their approved text,
+source and metadata. An unrelated valid hit contributes no summary. Any
+integrity failure discards the entire result. The networkless worker receives
+typed evidence plus at most one context item of at most 128 bytes, with a
+fresh opaque `ctx_` citation. The worker rebuilds the request and the host
+checks the full payload before dispatch. No raw chunks, source paths, hashes,
+generation identifiers or retrieval scores enter the worker. The answer
+schema accepts only operational `ev_` citations. The host checks them against
+the original view. Context supplies background only.
+
+The `c2-operational-v1` report adds a `retrieval` object with the requested
+generation, method, status, retrieved and accepted counts, separate context
+citations, context bytes, estimated overhead, elapsed time and fallback flag.
+The generation identifies the requested pin even if verification failed.
+The original C1 report has no retrieval section. No eligible view means
+`not_run` and no inference. Empty results, no reviewed summary, unavailable
+Qdrant or model, and retrieval timeout use the original C1 request.
+Invalid generation, stale revision, unapproved source, corrupt metadata,
+unsafe content and budget failures stop before dispatch. A null investigation
+means no attempt. The retrieval status distinguishes rejection from
+collection and provider failures.
+
+### Offline checks and proposed local acceptance
+
+Run these from the repository root in WSL with both existing virtual
+environments and Bubblewrap available. The tests use synthetic telemetry,
+a disposable index and a real networkless investigator.
+
+```bash
+unshare --user --map-current-user --net env -i HOME="$HOME" PATH=/usr/bin:/bin agent/.venv/bin/python -B -m pytest -q -p no:cacheprovider agent/tests/test_operational_rag.py
+unshare --user --map-current-user --net env -i HOME="$HOME" PATH=/usr/bin:/bin rag/.venv/bin/python -B -m pytest -q -p no:cacheprovider rag/tests/test_operational.py
+```
+
+For a separately authorized local mock check, use the C1 prerequisites,
+a running local read-only search endpoint, the pinned local CPU model and
+tokenizers, and an existing approved versioned index. Supply the independent
+generation and manifest pins through `C2_GENERATION` and `C2_MANIFEST_SHA256`.
+The latter is the canonical JSON digest in the published generation map.
+A legacy collection alone cannot satisfy this contract.
+
+```bash
+env -u GROQ_API_KEY agent/.venv/bin/python -B -m agent.operational_rag --lookback-seconds 30 --generation "${C2_GENERATION:?}" --manifest-sha256 "${C2_MANIFEST_SHA256:?}" --mock
+```
+
+Use one ordinary Gateway request and a bounded ingestion wait as in C1.
+Require a matched chain and read, accepted context, worker verification,
+one mock attempt, zero wire sends and an accepted healthy diagnosis.
+Check the generation before and after. A successful fallback demonstrates
+C1 only. Report a discovery, timeout or integrity failure separately.
+The Python in-memory backend changed 18 of 125 vectors at insertion, none
+during verification, then 23 at the first cosine query and 10 more at a
+second query. Its cosine implementation normalizes the stored array in
+place. A fresh pin rejected the first query's digest. Use server-backed
+Qdrant for operational checks.
+
+In an isolated Qdrant 1.18.0 server, the submitted E5 values and stored
+values differed at insertion. The stored digest remained identical across
+four searches, client reopening and a server restart. A deliberate vector
+replacement failed verification. The first timed cold lookup took 48.72 s
+before the additional in-request post-search check. A fresh disposable
+server with that check took 42.18 s. Those samples leave 11.28 and 17.82 s
+of the 60-second retrieval budget. Cold startup varies. Check the digest
+before and after local acceptance and stop if it changes.
+
+### First adoption and recovery
+
+Use the existing local Qdrant server, the pinned CPU E5 assets and both
+approved tokenizers. Verify the legacy collection against the exact SHA-256
+of canonical JSON triples of point ID, approved payload and stored vector
+sorted by ID. This inventory digest differs from the payload, vector-map
+and manifest digests. Stop on any mismatch or pre-existing generation.
+
+Before starting Qdrant, record the Compose state, volume identity and
+original index-directory state. With the server stopped, mount the volume
+read-only in a network-disabled helper using the pinned image. Archive it
+with `tar -Spcf - -C /backup .` to private storage outside the checkout.
+Retain the archive and preflight record with a checksum file. Verify
+`sha256sum -c SHA256SUMS` from that directory. Extract with
+`tar -Sxpf volume.tar -C /restore` into a fresh isolated volume. Compare
+file contents, modes and ownership, then verify the restored collection on
+a separate loopback port. Never restore over the original volume.
+
+Only with explicit authorization and a verified recovery copy, start the
+existing Qdrant service and run the first adoption once.
+
+```bash
+docker compose --profile rag start qdrant
+rag/.venv/bin/python -B -m rag update --adopt --device cpu
+rag/.venv/bin/python -B -m rag generation-status
+```
+
+Adoption publishes and activates the generation. It must reuse all 125
+vectors, embed zero documents and leave the original collection intact.
+BM25 reconstructs in memory from the same payloads. The owner independently
+checks the SHA-256 of the canonical generation file against the checksummed
+active pointer and retains the ID and digest outside the index directory.
+Use a private directory with mode 0700 and exclusive creation of mode 0600
+pin files. Verify the pins before use. Never derive a replacement pin from
+the current pointer after an integrity failure.
+
+The first publication has no prior CLI rollback target. For recovery, stop
+Qdrant, verify and restore the backup to a new volume as above, then audit
+it before any approved binding switch. Preserve the adopted volume and
+quarantine the published index directory if returning to the original
+absent-index state. Keep the recovery backup after successful adoption.
+
+### Local C2 mock acceptance
+
+The owner verified and retained the first generation's pins independently.
+The stopped-volume backup restored all 139 entries and passed the legacy
+audit. Adoption reused 125 vectors and embedded zero documents. The two
+collections retained the same exact vector-map digest before and after the
+operational search. The existing corpus and approval policy stayed intact.
+
+Compose startup alone did not establish Loki readiness. Wait for HTTP 200
+on all required readiness endpoints before generating traffic. One Gateway
+request returned HTTP 200. After 19 seconds of ingestion, the 30-second
+lookback found one trace. The host verified the linked HTTP responses,
+access peer and timing, successful checkout and read. Metric counter pairs
+were empty. C2 accepted one `reads_database` summary from five results.
+The separate `ctx_` citation supplied background. The healthy diagnosis
+cited only the `ev_` reference. The worker verified the request and the host
+accepted the result with one mock attempt, zero wire sends and no fallback.
+
+Collection took 1,436.26 ms, cold retrieval 18,606.28 ms and investigation
+246.84 ms. Total report time was 20,292.46 ms excluding the ingestion wait.
+Context used 56 bytes and added 305 estimated input tokens. The request
+estimate was 3,214 tokens and the conservative charge was 7,310 tokens.
+All services returned to their stopped state. This check exercised a healthy
+workload with mock inference. Live model accuracy remains unmeasured.
+
+For replay use the `test_exact_replay` fixture in the first command with
+`-k test_exact_replay`. The CLI also accepts `--replay PATH` in place of
+`--mock`. A fresh investigation generates new citation IDs, so an old
+fixture normally fails exact request matching. The test fixes synthetic
+IDs and also verifies that a changed ID is rejected.
+
+### Corpus review proposal, pending owner approval
+
+The existing snapshot is `b9309538517c066fc47f463ba5e78e4de9874d9a`.
+Its 125 approved payloads match the existing disclosure digest
+`5743f26c568a9684d846233168a42a3d5a254d93e4244ed1814a0228a7b82c7c`.
+All approved application and configuration blobs except Compose still match
+the published C1 tree. The historical Compose blob
+`6b1eb43c053ce0dc99ad2c3b68553d4fba07b946` names `app.main:app`.
+The current startup command uses `app.operational:app` and Compose adds
+the optional local RAG profile. The old listing still describes pagination,
+the read and serialization, but its route registration and empty-result
+behavior alone cannot explain the current tracing.
+
+Proposed review target `64eaf2b251f62665cbac6c17367da662f84de606`.
+Ranges are inclusive. These are proposed source approvals only.
+
+| Path | Git blob | Lines | Purpose |
+| --- | --- | --- | --- |
+| `apps/orders/app/main.py` | `147450b7eab6ebc04815e20fd3ad9058d4b9df96` | 1–22, 27–104, 146, 149–235 | Retain existing boundaries and business logic |
+| `apps/orders/app/operational.py` | `513309c8394ae751f5733fb73cb6fafe635af939` | 36–54, 57–75, 95–108, 112–128 | Operation classification, listing, route and parent span |
+| `docker-compose.yml` | `1e5bef3bef9fdf82f4e7d5f08c960c15fb3fd8b1` | 29–36, 199–205 | Entrypoint, optional profile and loopback binding |
+
+Exclude all other lines of these files, including raw correlation and
+header handling, exception logging, environment and storage configuration,
+and fault controls. Exclude tests and all new history. The existing
+marker checks found no matches in these proposed ranges. They are a
+backstop for review. Restricting Compose to ranges also changes eligibility
+for historical diffs. Review that impact before any new generation.
+The existing policy does not admit the new Orders path. It also participates
+in the B5 fingerprint. A future revision requires separate versioned policy
+and disclosure bindings, source review, a new corpus fingerprint and explicit
+owner approval before activation. C2 currently accepts only the existing
+snapshot. No corpus update or activation was performed.
