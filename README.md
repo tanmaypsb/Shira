@@ -8,8 +8,11 @@ architectures solved all four held-out cases, including both supported
 causes. LangGraph gained no additional causal diagnosis, so the predefined
 gate retained the baseline. [Read the measured results](evaluation/causal/RESULTS.md).
 
-LangGraph remains an evaluated alternative. Operational incident workflow
-integration is the next phase.
+LangGraph remains an evaluated alternative. The [C1 manual investigator](agent/README.md#c1-manual-investigation)
+completed a local mock investigation of Gateway `GET /orders`. The host
+verified both HTTP responses, the access peer and the new Orders checkout
+and read spans. One mock attempt produced a validated healthy diagnosis
+with zero provider sends. Operational model accuracy remains unmeasured.
 
 ## What the benchmark measures
 
@@ -44,7 +47,8 @@ Use the existing agent environment and Bubblewrap user namespaces.
 agent/.venv/bin/python -B -m pytest -q -p no:cacheprovider --tb=short agent/tests evaluation/capture/tests/test_capture.py evaluation/baseline/tests evaluation/causal/tests
 ```
 
-The offline suite passed **797 tests**, including **23 coexistence tests**.
+The offline suite passed **852 tests**, including **55 C1 tests**.
+Eight additional Orders instrumentation tests passed in the service image.
 Separate model-assisted reviews and regression checks closed six findings
 covering comparison, disclosure, scoring, citations, usage and response
 consistency. The candidate stops on a valid first answer and allows a
