@@ -25,6 +25,7 @@ from rag.hybrid import HybridRetriever, fuse
 from rag.index import DenseIndex
 from rag.reranker import MiniLMReranker
 from rag.tests.test_dense import budget
+from rag.tests.test_sources import repo  # noqa: F401
 
 
 def doc(n, score=0.5):
@@ -409,7 +410,7 @@ def test_tracing_restored_after_failure(branches, budget, monkeypatch):
             assert tracing_is_enabled() is True
 
 
-def test_cli_hybrid_and_comparison(branches, monkeypatch, capsys):
+def test_cli_hybrid_and_comparison(branches, monkeypatch, capsys, repo):
     client = Mock()
     monkeypatch.setattr(index, "local_client", lambda port: client)
     monkeypatch.setattr(index, "DenseIndex", lambda *args: branches["dense_index"])
@@ -418,7 +419,7 @@ def test_cli_hybrid_and_comparison(branches, monkeypatch, capsys):
     monkeypatch.setattr(cli.TokenBudget, "from_files", lambda *args: branches["embeddings"].budget)
     score = Mock(return_value=[0.0, 2.0, 1.0])
     monkeypatch.setattr(MiniLMReranker, "score", score)
-    args = ["rag", "search", "query", "--top-k", "2", "--method"]
+    args = ["rag", "search", "query", "--repo", str(repo), "--top-k", "2", "--method"]
     monkeypatch.setattr(sys, "argv", [*args, "hybrid"])
     cli.main()
     result = json.loads(capsys.readouterr().out, parse_constant=pytest.fail)
