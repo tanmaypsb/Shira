@@ -22,6 +22,7 @@ from rag.bm25 import BM25Index
 from rag.corpus import FILTER_FIELDS, IndexErrorState
 from rag.lexical import tokenize
 from rag.retriever import BM25Retriever
+from rag.tests.test_sources import repo  # noqa: F401
 
 
 def document(number, text, **metadata):
@@ -215,14 +216,15 @@ def test_langchain_local_tracing(build, monkeypatch):
     tracer.assert_not_called()
 
 
-def test_cli_sparse_only_and_comparison(build, monkeypatch, capsys):
+def test_cli_sparse_only_and_comparison(build, monkeypatch, capsys, repo):
     source = document(1, "alpha", service="inventory")
     sparse = build(source, snapshot=cli.CorpusPolicy().snapshot)
     monkeypatch.setattr(cli.TokenBudget, "from_files", lambda *args: None)
     monkeypatch.setattr(embeddings.E5Embeddings, "__init__", Mock(side_effect=AssertionError("Unexpected E5")))
     monkeypatch.setattr(QdrantClient, "__init__", Mock(side_effect=AssertionError("Unexpected Qdrant client")))
     monkeypatch.setattr(index, "local_client", Mock(side_effect=AssertionError("Unexpected database access")))
-    args = ["rag", "search", "alpha", "--filter", "service=inventory", "--top-k", "1"]
+    # Keep the synthetic legacy search independent of the checkout's active generation.
+    args = ["rag", "search", "alpha", "--repo", str(repo), "--filter", "service=inventory", "--top-k", "1"]
     monkeypatch.setattr(sys, "argv", [*args, "--method", "bm25", "--k1", "2", "--b", "0",
                                      "--model-dir", "missing-model", "--port", "0"])
     cli.main()
@@ -245,11 +247,11 @@ def test_cli_sparse_only_and_comparison(build, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("k1", ["1e308", "1.5"])
-def test_cli_rejects_unsafe_parameter_or_score_without_output(build, monkeypatch, capsys, k1):
+def test_cli_rejects_unsafe_parameter_or_score_without_output(build, monkeypatch, capsys, k1, repo):
     build(document(1, "alpha"))
     monkeypatch.setattr(cli.TokenBudget, "from_files", lambda *args: None)
     monkeypatch.setattr(bm25.BM25Okapi, "get_scores", lambda self, terms: [float("nan")])
-    monkeypatch.setattr(sys, "argv", ["rag", "search", "alpha", "--method", "bm25", "--k1", k1])
+    monkeypatch.setattr(sys, "argv", ["rag", "search", "alpha", "--repo", str(repo), "--method", "bm25", "--k1", k1])
     with pytest.raises(SystemExit) as error:
         cli.main()
     assert error.value.code == 2
