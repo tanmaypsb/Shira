@@ -14,6 +14,13 @@ verified both HTTP responses, the access peer and the new Orders checkout
 and read spans. One mock attempt produced a validated healthy diagnosis
 with zero provider sends. Operational model accuracy remains unmeasured.
 
+The [C2 opt-in investigator](agent/README.md#c2-opt-in-operational-retrieval)
+uses the same evidence checks and adds one approved background summary
+from an independently pinned server-backed generation. The local mock
+check accepted `reads_database` and a healthy diagnosis in one attempt with
+zero external sends. C1 remains available without retrieval. Only incident
+evidence can support a diagnosis.
+
 ## What the benchmark measures
 
 Both fault mechanisms produce HTTP 500. Stopping the isolated PostgreSQL
@@ -47,7 +54,7 @@ Use the existing agent environment and Bubblewrap user namespaces.
 agent/.venv/bin/python -B -m pytest -q -p no:cacheprovider --tb=short agent/tests evaluation/capture/tests/test_capture.py evaluation/baseline/tests evaluation/causal/tests
 ```
 
-The offline suite passed **852 tests**, including **55 C1 tests**.
+The C1 offline suite passed **852 tests**, including **55 C1 tests**.
 Eight additional Orders instrumentation tests passed in the service image.
 Separate model-assisted reviews and regression checks closed six findings
 covering comparison, disclosure, scoring, citations, usage and response
