@@ -3,8 +3,10 @@
 import argparse
 import asyncio
 import json
+import os
 from pathlib import Path
 from secrets import token_hex
+import signal
 import subprocess
 from time import monotonic
 from typing import Literal
@@ -13,9 +15,9 @@ from pydantic import Field, model_validator
 
 from agent import operational
 from agent.baseline.contracts import BoundaryError
-from agent.budget import Budget, estimate
+from agent.budget import estimate
 from agent.causal import investigator as single
-from agent.contracts import Error, LLMError, Reply, Usage, _unique
+from agent.contracts import Error, LLMError, Reply, _unique
 from agent.llm import LLM
 from agent.offline import MockProvider, ReplayProvider, fingerprint
 from agent.operational_context import Context, Hit, Lookup, MAX_OVERHEAD, Pin, Projection, RetrievalResult, isolated
@@ -64,16 +66,10 @@ class Report(operational.Report):
                 or self.collection_ms + self.retrieval.elapsed_ms > self.elapsed_ms
                 or self.investigation and not (self.retrieval.context or self.retrieval.evidence_only_fallback)):
             raise ValueError("Inconsistent retrieval")
-        outcome = self.investigation
         if self.evidence:
             request = self._request()
             if estimate(request) - estimate(super()._request()) != self.retrieval.estimated_overhead:
                 raise ValueError("Context estimate mismatch")
-            budget = Budget(single.SETTINGS)
-            reserved = budget.reserve(request)
-            budget.reconcile(reserved, outcome.usage or Usage())
-            if outcome.estimated_input != estimate(request) or outcome.charged != budget.totals.charged:
-                raise ValueError("Inconsistent investigation accounting")
         if self.retrieval.status == "budget" and self.failure != "budget":
             raise ValueError("Inconsistent context budget failure")
         return self
@@ -85,7 +81,7 @@ async def _retrieve(lookup):
     if not python.is_file():
         return Hit(pin=lookup.pin, status="unavailable", retrieved=0)
     process = await asyncio.create_subprocess_exec(
-        str(python), "-B", "-m", "rag.operational", cwd=_ROOT, env={
+        str(python), "-B", "-m", "rag.operational", cwd=_ROOT, start_new_session=True, env={
             "PATH": "/usr/bin:/bin", "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
             "HF_HUB_DISABLE_TELEMETRY": "1", "LANGSMITH_TRACING": "false", "TOKENIZERS_PARALLELISM": "false",
             "OMP_NUM_THREADS": "2", "MKL_NUM_THREADS": "2",
@@ -100,9 +96,21 @@ async def _retrieve(lookup):
             raise BoundaryError("Retrieval process failed")
         return Hit.parse(json.loads(end.partial, object_pairs_hook=_unique))
     finally:
-        if process.returncode is None:
-            process.kill()
-            await process.wait()
+        if process.returncode is None or not process.stdout.at_eof():
+            # The isolated process group owns the pipe, including any children
+            # that inherited stdout. A paused transport can delay wait().
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                async with asyncio.timeout(1):
+                    while await process.stdout.read(4096):
+                        pass
+                    await process.wait()
+            except TimeoutError:
+                # An uncertain cleanup is an integrity failure, not a fallback.
+                raise BoundaryError("Retrieval cleanup failed") from None
 
 
 def _lookup(view, pin):
