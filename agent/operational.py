@@ -12,14 +12,59 @@ from pydantic import Field, model_validator
 
 from agent.baseline.contracts import BoundaryError, Incident, Record
 from agent.causal import investigator as single
-from agent.causal.contracts import Bundle, support
-from agent.contracts import Error, LLMError, Message, Reply, Request
-from agent.groq import GroqProvider
+from agent.budget import Budget, estimate
+from agent.causal.contracts import Bundle, _ALLOWED, _OPERATIONS, support
+from agent.contracts import Error, LLMError, Message, Reply, Request, Usage
+from agent.groq import GroqProvider, _options
 from agent.offline import MockProvider, ReplayProvider, fingerprint
 from agent.operational_evidence import COLLECTION_SECONDS, Collection, Manual, Read, collect
 from evaluation.capture.contracts import CaptureError
 
 _duration = metrics.get_meter("shira.agent").create_histogram("shira.incident.duration", unit="s")
+
+
+def _check_projection(evidence, answer, window):
+    """Check the claims still visible in a report. Full provenance stays in the host View."""
+    if isinstance(evidence, single.ProjectedReference):
+        if answer.observation_refs != (evidence.id,):
+            raise ValueError("Invalid reference citation")
+        return
+    facts = evidence.facts
+    if (len({f.id for f in facts}) != len(facts) or len({f.group for f in facts}) != 1
+            or len({(f.source, f.result) for f in facts}) != len(facts)
+            or any(f.result not in _ALLOWED[f.source] or f.operation != _OPERATIONS[f.result]
+                   or (f.http_status == 500) != (f.result == "response")
+                   or f.offset_us >= window // timedelta(microseconds=1) for f in facts)):
+        raise ValueError("Invalid operational facts")
+    responses = [f for f in facts if f.result == "response"]
+    if len(responses) != 1 or answer.observation_refs != (responses[0].id,):
+        raise ValueError("Unsupported symptom citation")
+    if any(f.offset_us >= responses[0].offset_us for f in facts if f.result != "response"):
+        raise ValueError("Operation after response")
+    results = {f.result for f in facts}
+    if "connection_error" in results and results & {"read_ok", "exception"}:
+        raise ValueError("Conflicting operation results")
+    spans = {f.result: f.offset_us for f in facts if f.source == "mcp_trace"}
+    if any(f.source == "orders_event" and f.result in spans and f.offset_us < spans[f.result] for f in facts):
+        raise ValueError("Event precedes its operation")
+    if "read_ok" in spans and any(f.result == "exception" and f.offset_us <= spans["read_ok"] for f in facts):
+        raise ValueError("Serialization precedes read")
+    if answer.causal_status == "supported":
+        result = {"database_connection_failure": "connection_error", "application_exception": "exception"}[
+            answer.root_cause]
+        refs = {f.id for f in facts if f.result == result}
+        if (refs != set(answer.cause_refs) or result == "exception" and "read_ok" not in results):
+            raise ValueError("Unsupported causal citations")
+
+
+def _wire_size(request):
+    """Reconstruct the pinned Groq SDK envelope locally, without contacting the provider."""
+    settings = single.SETTINGS
+    body = {"messages": request.payload()["messages"], "model": settings.model,
+            "include_reasoning": False, "max_completion_tokens": settings.max_completion_tokens,
+            "n": 1, "reasoning_effort": settings.reasoning_effort, **_options(single.transport_request(request)),
+            "service_tier": "on_demand", "stop": None, "stream": False, "temperature": 0.7}
+    return len(json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode())
 
 
 class Report(Record):
@@ -53,7 +98,11 @@ class Report(Record):
         if self.collection_ms > self.elapsed_ms or len(reads) != len(self.reads):
             raise ValueError("Invalid measurements")
         if ("trace_lookup" in reads and (self.search_count != 1 or reads.get("trace_search") != "observed")
-                or self.collection == "ready" and "trace_lookup" not in reads
+                or self.collection == "ready" and reads.get("trace_lookup") not in ("observed", "insufficient")
+                or self.collection == "ready" and reads.get("trace_lookup") == "insufficient"
+                and (self.observed_status == 200 or isinstance(self.evidence, single.ProjectedFault)
+                     and len(self.evidence.facts) > 1)
+                or self.observed_status == 500 and reads.get("orders_logs") != "observed"
                 or self.evidence_gap and self.collection != "insufficient"):
             raise ValueError("Inconsistent discovery")
         if (self.collection == "ready") != (self.observed_status is not None):
@@ -66,20 +115,31 @@ class Report(Record):
                 raise ValueError("Inconsistent investigation")
             if outcome.diagnosis and ((outcome.diagnosis.outcome == "healthy") != (self.observed_status == 200)):
                 raise ValueError("Contradictory response")
-            if self.provider != "groq" and outcome.wire_sends:
-                raise ValueError("Unexpected wire send")
+            if (self.provider != "groq" and outcome.wire_sends
+                    or self.provider == "groq" and outcome.response != "none" and outcome.wire_sends != 1
+                    or outcome.wire_bytes + 320 > 12_000):
+                raise ValueError("Inconsistent provider exchange")
             if outcome.diagnosis and self.evidence is not None:
                 if (isinstance(self.evidence, single.ProjectedReference) != (self.observed_status == 200)
                         or not outcome.worker_verified):
                     raise ValueError("Inconsistent projected evidence")
-                if fingerprint(self._request()) != outcome.request_sha256:
+                request = self._request()
+                if fingerprint(request) != outcome.request_sha256:
                     raise ValueError("Changed projection")
-                ids = ({self.evidence.id} if isinstance(self.evidence, single.ProjectedReference)
-                       else {fact.id for fact in self.evidence.facts})
-                if not set(outcome.diagnosis.observation_refs + outcome.diagnosis.cause_refs) <= ids:
-                    raise ValueError("Unresolved citation")
+                if outcome.wire_sends and outcome.wire_bytes != _wire_size(request):
+                    raise ValueError("Inconsistent wire size")
+                _check_projection(self.evidence, outcome.diagnosis, self.scope.end - self.scope.start)
+                budget = Budget(single.SETTINGS)
+                reserved = budget.reserve(request)
+                budget.reconcile(reserved, outcome.usage or Usage())
+                if outcome.estimated_input != estimate(request) or outcome.charged != budget.totals.charged:
+                    raise ValueError("Inconsistent investigation accounting")
         elif self.failure not in ("collection", "insufficient_evidence", "timeout", "provider", "isolation", "budget"):
             raise ValueError("Invalid pre-dispatch failure")
+        if self.collection != "ready" and self.failure != {
+                "insufficient": "insufficient_evidence", "timeout": "timeout",
+                "unavailable": "collection", "rejected": "collection"}[self.collection]:
+            raise ValueError("Inconsistent collection failure")
         validation = "accepted" if not self.failure else "rejected" if self.failure == "validation" else "not_run"
         if self.validation != validation:
             raise ValueError("Inconsistent validation")
