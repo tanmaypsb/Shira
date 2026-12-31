@@ -1172,6 +1172,36 @@ artifacts and planning files matched. The [C2 runbook](agent/README.md#c2-opt-in
 records the local check, recovery procedure and limitations. No live
 model requests, benchmark reruns or corpus expansion occurred.
 
+## C3 operational safety — 2026-12-31
+
+The operational host now checks projected citation support, provider
+exchange consistency, accepted charges and contradictory operation spans.
+Retrieval cleanup drains the terminated child's pipe. The new host-only
+eligibility contract rejects all current restart proposals. Application
+requirements pin observed direct versions. The base images and transitive
+dependencies are still mutable.
+
+The C1 and C2 mock checks each used one ordinary Gateway request and
+one isolated attempt with zero external sends. Both returned an accepted
+healthy diagnosis. C2 retrieved the approved summary with no fallback.
+The two request windows each contained one count and sum sample. C3
+distinguishes these insufficient samples from absent series. The exact
+vector inventory matched before and after. All services returned to stopped.
+
+Final review added checks for altered wire sizes, projected operation
+order, operations after failure, target identity and UTC expiry. The
+retrieval child now runs in a separate process group with bounded cleanup.
+The full offline agent and evaluation suite passed 924 tests, including
+34 C3 safety cases. The RAG suite passed 261 tests with four live opt-ins
+skipped. The cached Orders image passed eight tests. The Metrics, Logs
+and Traces MCP servers passed 72 tests. Disposable negative controls
+detected disabled timeouts and missing pipe cleanup. Both dependency
+checks and the historical integrity checks passed.
+
+The [C3 safety notes](agent/README.md#c3-operational-safety-and-c4-handoff)
+record the findings, limits and proposed C4 scope. No remediation was
+executed.
+
 ## First-session read-only reconciliation
 1. Read all four context files.
 2. Inspect git status, relevant history and repository layout (avoid secrets and generated data).
