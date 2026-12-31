@@ -594,6 +594,17 @@ accepted the context and healthy diagnosis without fallback. C2 uses a
 separate prompt and report contract. The frozen evaluation covers the
 original investigator only.
 
+### C3 operational safety
+
+The host checks report citations against the projected operation facts and
+recomputes accepted charges. The original view is needed for provenance
+validation. A separate [eligibility contract](agent/README.md#remediation-eligibility)
+requires a trusted report digest, original evidence, an exact action and
+target, and a fresh expiry. The restart allowlist is empty. Neither a
+database connection failure nor a serialization exception justifies
+restarting Orders. C4 would need a separately reviewed failure mechanism,
+target attestation, human approval and verified recovery.
+
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
 
