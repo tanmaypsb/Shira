@@ -269,6 +269,28 @@ def _operational_trace(trace):
     return checked
 
 
+def _check_operations(spans, server, status):
+    """Named operation spans cannot contradict the HTTP result or each other."""
+    previous = spans[server][3]
+    failed = False
+    for name in ("orders.checkout", "orders.read", "orders.serialization"):
+        matches = [s for s in spans.values() if s[6].get("name") == name]
+        if not matches:
+            continue
+        if len(matches) != 1:
+            raise BoundaryError("Repeated operation")
+        service, kind, parent, start, end, attrs, span = matches[0]
+        code = span["status"]["code"]
+        if (failed or service != "orders" or kind not in (1, "SPAN_KIND_INTERNAL") or parent != server
+                or not previous <= start < end <= spans[server][4]
+                or type(code) not in (int, str) or code not in (1, 2, "STATUS_CODE_OK", "STATUS_CODE_ERROR")
+                or status == 200 and code not in (1, "STATUS_CODE_OK")
+                or any(key.startswith("http.") for key in attrs)):
+            raise BoundaryError("Contradictory operation")
+        previous = end
+        failed = code in (2, "STATUS_CODE_ERROR")
+
+
 def _view(collection, trace, start, gateway_logs, local):
     """Join a single discovered request, without manufacturing a capture receipt or a client duration."""
     scope, reads = collection.scope, collection.reads
@@ -288,6 +310,7 @@ def _view(collection, trace, start, gateway_logs, local):
         collection.gap = "unsupported_status"
         return None
     server = evidence._chain(spans, start, status)
+    _check_operations(spans, server, status)
     operations = evidence._operations(spans, server)
     peers = evidence._peers(spans)
     # A search window may contain unrelated traffic. Never combine observations across requests.
@@ -362,7 +385,8 @@ def _view(collection, trace, start, gateway_logs, local):
                 or not _ns(scope.start) <= event["time_ns"] < _ns(scope.end)):
             raise BoundaryError("Invalid Orders event")
         if event["trace"] == sample.trace_id:
-            if matched_event or not start <= datetime.fromisoformat(stamp.decode()) < end:
+            if (matched_event or not start <= datetime.fromisoformat(stamp.decode()) < end
+                    or operations.get(event["event"]) != event["span"]):
                 raise BoundaryError("Ambiguous or stale Orders event")
             matched_event = True
     if complete and matched_event:
@@ -400,7 +424,8 @@ def collect(collection, deadline):
             name = call[2]["query_name"]
             body = _fetch(bridge, reads, name, call)
             if body is not None:
-                reads[name] = "observed" if _samples(scope, body, call[2]) else "empty"
+                pair = _samples(scope, body, call[2])
+                reads[name] = "observed" if pair else "insufficient" if body["results"] else "empty"
         body = _fetch(bridge, reads, "gateway_logs", plan[4])
         gateway_logs = ()
         if body:
