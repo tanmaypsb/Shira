@@ -747,3 +747,151 @@ in the B5 fingerprint. A future revision requires separate versioned policy
 and disclosure bindings, source review, a new corpus fingerprint and explicit
 owner approval before activation. C2 currently accepts only the existing
 snapshot. No corpus update or activation was performed.
+
+## C3 operational safety and C4 handoff
+
+The operator controls the incident window, provider mode and C2 generation
+pin. The trusted host owns local endpoints, the repository and interpreters,
+the original evidence and the report. Trust in these components is required.
+Neither a report hash nor a container label authenticates a compromised host.
+Logs, spans, retrieved content and model output are untrusted inputs.
+
+### Investigation boundary
+
+The broker checks each MCP request against fixed operations, exact backend
+URLs and query arguments. Its worker has no external network, Docker socket
+or repository mount. The host alone can read the fixed Orders Loki selector
+for a matching HTTP 500. It rejects redirects, oversized replies, malformed
+JSON and mismatched records. One eligible Gateway trace authorizes one lookup.
+The host checks the HTTP chain, peer when present, request interval and
+operation spans. C3 rejects repeated named operations, contradictory status,
+wrong parents, overlapping operation order and a same-trace event with no
+matching operation. An absent event can still leave an inconclusive symptom.
+
+C2 checks the independently supplied generation and manifest against the
+active pointer, approved payloads and exact server-backed vectors before and
+after search. Only the reviewed summary reaches the isolated investigator.
+The model has no tool schema or execution authority. The host validates the
+original view with the B6 validator. Report checks also verify the visible
+operation relationships, citation meaning, discovery state, provider sends,
+accepted wire size and token charges. A structurally consistent report
+cannot authenticate itself or recover private provenance. A caller can
+rewrite fields and recompute a digest. Any future eligibility review needs
+a separately retained host binding and the original view.
+
+A healthy reference, supported diagnosis and explicit causal abstention
+are distinct outcomes. Missing evidence stops before inference. Ordinary
+retrieval unavailability may use C1. Integrity rejection prevents context
+disclosure and dispatch. Model failure, validation rejection and a failed
+provider call remain separate. C1 and C2 retain one attempt, no retries,
+20 seconds for collection and 30 seconds for investigation. C2 adds a
+60-second retrieval limit. Cancellation joins collection and terminates
+the retrieval process group, including children that inherited stdout.
+The host drains bounded chunks and waits for the child within one second.
+Unconfirmed cleanup fails closed. It cannot trigger evidence-only fallback.
+
+The offline checks exercise injected log and source text, fake roles,
+tool and restart requests, invalid citations, cross-request substitution,
+stale observations, duplicate fields, malformed and oversized replies,
+bad source ranges, changed vectors, invalid pins and worker isolation.
+They also exercise cancellation and concurrent invocations. These cases
+establish behavior for the tested inputs. They cannot prove general immunity
+to injection or malicious local services.
+
+### Local mock regression
+
+Each mode used one ordinary Gateway request and a separate 19-second
+ingestion wait. Both 30-second lookbacks yielded one authorized trace and
+a verified HTTP 200, checkout and read. Health and Gateway logs were
+available. Each worker passed isolation and produced an accepted healthy
+diagnosis in one mock attempt with zero external sends. C2 accepted one
+`reads_database` summary from five hits without fallback. Both collections
+retained their exact vector digest. All services returned to stopped.
+
+| Mode | Collection ms | Retrieval ms | Investigation ms | Report total ms |
+| --- | ---: | ---: | ---: | ---: |
+| C1 | 943.20 | — | 230.86 | 1,181.95 |
+| C2 | 829.89 | 21,712.24 | 222.59 | 22,769.04 |
+
+The totals exclude ingestion. C2 starts a fresh CPU process. These timings
+cover two healthy mock checks. Live model accuracy and the operational
+fault paths remain unmeasured.
+
+### Metrics and discovery
+
+The Gateway instrumentator exposes the duration histogram count and sum
+for `handler="/orders",method="GET"`. The Prometheus job is
+`shira-gateway` with a 20-second scrape interval. The scoped queries use
+raw samples in the incident window. Both checks returned one sample for
+each duration series, at offsets 18.404 s and 10.565 s respectively.
+The 5xx selector returned no series. C3 reports absent rows as `empty`
+and rows without an eligible pair as `insufficient`.
+
+The existing validator requires at least two monotonic samples with the
+first within 1.5 seconds of window start. A series that appears only after
+the first request cannot supply a pre-request baseline. Even two samples
+can miss the start tolerance. A pre-existing series and a scrape aligned
+to the window start are needed for a useful delta. Metrics are optional
+for the current diagnosis. No extrapolation or synthetic baseline is used.
+
+Tempo search rounds the provider interval outward to whole seconds. The
+MCP server filters by nanosecond timestamp and Gateway root metadata,
+then returns at most ten candidates from a scan capped at 100. The host
+requires exactly one candidate and checks the actual span chain. An
+incomplete root label can permit discovery only. Delayed export, missing
+roots, competing requests and truncated search results can prevent reliable
+discovery. A unique returned candidate does not prove global uniqueness.
+The two local checks do not establish general Tempo search reliability.
+
+### Build inputs
+
+The four application requirements files now pin the direct versions
+observed in the stopped containers. Gateway, Inventory and Payments used
+FastAPI 0.143.0 and Uvicorn 0.54.0. Orders used FastAPI 0.170.4 and
+Uvicorn 0.58.0. The instrumentator versions were 8.1.0 and 8.1.1.
+The existing containers supplied the acceptance runs. No fresh build was
+tested. These pins do not
+freeze transitive wheels, build tooling, platform or base layers. Python
+3.12 slim and several Compose infrastructure image tags remain mutable.
+Qdrant has a digest pin. Validate a future rebuild against a reviewed
+base digest and a fully resolved wheel inventory before claiming
+reproducibility. The historical capture uses pinned image identities and
+the reviewed Orders source, independent of these application requirements.
+
+### Remediation eligibility
+
+`agent.remediation_eligibility` is a host-only, denial-only contract.
+A proposal binds an incident ID, report digest, original evidence digest,
+action, target service and immutable target identity, UTC expiry, human
+approval requirement and fresh recovery check. The host supplies a
+separately retained report digest, original view and trusted target
+identity. It rechecks the
+diagnosis and projection. A missing or mismatched binding, integrity
+failure, insufficient evidence, failed validation, mock or replay output,
+staleness, healthy result, inconclusive cause or unsupported target
+prevents eligibility. The provisional maximum age is two minutes from
+scope close. The decision time must be UTC, at or after scope close and
+strictly before expiry. There is no action executor or approval path.
+
+The restart allowlist is empty. Restarting Orders cannot restore an
+unavailable PostgreSQL dependency or repair a deterministic serialization
+defect. Neither diagnosis supports a database restart. Context can never
+supply the missing evidence.
+
+For C4, consider a separately approved isolated Orders process that has
+stopped unexpectedly. Require a fresh Gateway 502 with a matching failed
+Orders client span, independent direct readiness failure, exact owned
+container and image identity, confirmed stopped process, healthy PostgreSQL
+and healthy peer services. Exclude planned stops, configuration changes,
+dependency outages, ambiguous network failures and repeated crashes. The
+existing HTTP 200/500 contract cannot establish this case. It needs a new
+reviewed evidence path and an explicit action policy.
+
+The proposed recovery action is to start that exact stopped container once.
+A future operator would approve the exact proposal and decision digest,
+incident, action, target identity and expiry. Recheck the condition and target immediately
+before acting. Consume a durable one-use claim before dispatch. On uncertain
+delivery, reconcile process state and receipts without repeating the action.
+Verify target readiness, a fresh Gateway and Orders HTTP 200 chain, checkout
+and read, and unchanged data. Stop for human review on failed recovery.
+No restart effectiveness has been measured.
