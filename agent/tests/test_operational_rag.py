@@ -246,7 +246,9 @@ def test_unapproved_worker_input():
         '"status":"empty"', '"status":"unsafe_content","status":"empty"').encode(),
 ])
 def test_bounded_process_exchange(monkeypatch, payload):
-    process = Mock(returncode=None)
+    process = Mock(returncode=None, pid=12345)
+    kill_group = Mock()
+    monkeypatch.setattr(c2.os, "killpg", kill_group)
     async def wait():
         process.returncode = 0
         return 0
@@ -256,6 +258,7 @@ def test_bounded_process_exchange(monkeypatch, payload):
         process.stdout.feed_data(payload)
         process.stdout.feed_eof()
         assert args[-3:] == ("-B", "-m", "rag.operational")
+        assert kwargs["start_new_session"]
         assert "GROQ_API_KEY" not in kwargs["env"] and kwargs["env"]["HF_HUB_OFFLINE"] == "1"
         return process
 
@@ -266,7 +269,9 @@ def test_bounded_process_exchange(monkeypatch, payload):
     with pytest.raises(ValueError):
         asyncio.run(c2._retrieve(lookup))
     assert process.returncode == 0
-    assert process.kill.called == (len(payload) > 4096)
+    assert kill_group.called == (len(payload) > 4096)
+    if kill_group.called:
+        kill_group.assert_called_once_with(process.pid, c2.signal.SIGKILL)
     assert process.stdin.write.call_args.args == (lookup.model_dump_json().encode(),)
 
 
