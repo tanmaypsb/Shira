@@ -227,6 +227,11 @@ def workload(*, lab, scope, status, body, trace_json, access_rows, discovered_id
         require(match and match[1] == trace_checks._peers(spans)["gateway"]
                 and int(match[2]) == status and access <= scope.end)
         if status == 502:
+            # The same real trace cannot enter the C1 investigator. Its missing
+            # Orders server span must stop collection before model inference.
+            limited = Collection(scope)
+            require(_view(limited, trace, server[3], access_rows, None) is None
+                    and limited.gap == "http_chain")
             trace_checks._http(attrs, "orders", 502, server=False, allow_missing_status=True)
             require(not {"http.response.status_code", "http.status_code"} & attrs.keys())
             require(client[6]["status"]["code"] in (2, "STATUS_CODE_ERROR")
