@@ -1,283 +1,207 @@
-# Shira V1
+<div align="center">
 
-Shira investigates incidents in a controlled e-commerce microservice lab.
-An operator selects a lookback window for Gateway `GET /orders`. Shira correlates
-the HTTP exchange with Orders telemetry, asks a model for a structured
-diagnosis and checks the answer against the original evidence. When causal
-evidence is missing, it can report the symptom and leave the cause unresolved.
+# Shira
 
-V1 also supports one recovery action in a separately authorized isolated lab.
-A human can approve starting the exact stopped Orders container. Shira then
-checks whether the service actually recovered and whether the test data survived.
+**Evidence-bound incident investigation and human-approved recovery for a microservices lab**
 
-[Quick start](#quick-start) · [Local investigation](#local-investigation) ·
-[Architecture](#architecture) · [Measured results](#measured-results) ·
-[Limits](#limits)
+[![Release](https://img.shields.io/badge/release-v1.0.0-blue)](https://github.com/tanmaypsb/Shira/releases/tag/v1.0.0)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB)](agent/requirements.txt)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-## What V1 supports
+<!-- Approved logo slot: add a centered 280 px image from assets/shira-logo.png after the owner supplies the file. -->
 
-| Observation | Required evidence | Supported outcome |
-| --- | --- | --- |
-| Healthy request | Gateway and Orders HTTP 200, successful checkout and read | Healthy, with a cited reference |
-| HTTP 500 during checkout | Matching trace and Orders event for a connection failure | Database connectivity failure |
-| HTTP 500 during serialization | Successful read followed by a matching exception span and event | Application exception |
-| HTTP 500 with incomplete causal evidence | Verified symptom, missing corroboration | Inconclusive cause |
-| Missing or ambiguous request evidence | No complete, uniquely attributable view | Stop before inference |
-| Gateway HTTP 502 in the isolated recovery lab | Failed Orders connection, removed endpoint, failed direct readiness, exact stopped target and healthy dependencies | Orders process unavailable. The reason it stopped remains unknown. |
+[Quick start](#quick-start) · [Architecture](#architecture) · [Results](#measured-results) · [Safety](#security-model) · [Limitations](#limitations-and-roadmap)
 
-The manual investigator supports HTTP 200 and 500. Its default workflow
-uses evidence alone. The isolated recovery
-workflow handles the narrower 502 scenario. A database outage, serialization
-defect, healthy result or inconclusive diagnosis cannot authorize a start.
+</div>
+
+## Overview
+
+An HTTP error does not identify its cause. In a service chain, the same Gateway failure can originate in database checkout, application serialization, or an unavailable upstream process. Shira collects bounded operational evidence, correlates it to one request, and asks a single-call investigator for a structured diagnosis. A trusted host checks citations and causal support before reporting a result. Missing corroboration remains visible instead of becoming an invented root cause.
+
+V1 is a **manual, read-only investigation workflow** for Gateway `GET /orders`. Approved retrieval can add architectural context. A separate, owner-authorized isolated lab supports one recovery action: starting the exact verified stopped Orders container after explicit human approval. Shira does not detect incidents autonomously or repair production services.
+
+## Capabilities
+
+| Area | Implemented V1 behavior |
+| --- | --- |
+| Evidence collection | Host-scoped Health, Metrics, Logs and Traces MCP reads; bounded Orders Loki reads for supported failure evidence; request and time-window correlation. |
+| Investigation | One structured model attempt, no automatic retry or reconsideration; deterministic symptom, causal and citation validation. Mock, replay and explicit live Groq modes. |
+| Diagnoses | Healthy `200`; supported database checkout or serialization failures behind `500`; inconclusive cause when corroboration is insufficient. Missing or ambiguous evidence can stop before inference. |
+| Optional retrieval | Approved 125-chunk corpus; CPU E5 + BM25 with reciprocal rank fusion (RRF), Qdrant generation and exact vector checks. Reviewed context stays separate from incident evidence. |
+| Isolated recovery | Correlated `502` and independently verified stopped Orders process; exact proposal, local owner approval, durable one-use claim, fixed Docker start and independent recovery checks. |
+| Evaluation | Frozen causal comparison, retrieval evaluation, offline regressions and three live operational acceptance calls. [LangGraph](evaluation/causal/RESULTS.md) remains an evaluated alternative. |
+
+The active manual path handles `200` and `500`. The stopped-process `502` path has a separate lab-only contract. Neither a database failure nor a serialization exception permits the recovery action.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Lab[Isolated application lab]
+        GW[Gateway] --> ORD[Orders]
+        ORD --> PG[(PostgreSQL)]
+    end
+    subgraph Telemetry[Operational telemetry]
+        PROM[Prometheus]
+        ALLOY[Alloy]
+        LOKI[Loki]
+        TEMPO[Tempo]
+    end
+    PROM -- scrape --> GW
+    PROM -- scrape --> ORD
+    GW -- OTLP traces --> TEMPO
+    ORD -- OTLP traces --> TEMPO
+    GW -- container logs --> ALLOY
+    ORD -- container logs --> ALLOY
+    ALLOY --> LOKI
+    subgraph Host[Trusted host: scope, credentials and validation]
+        TR[Manual trigger] --> COL[Fixed host broker and Loki read]
+        COL --> COR[Correlate HTTP, logs and spans]
+        COR --> PROJ[Typed evidence + ev_ citations]
+        RAG[Optional approved RRF retrieval] --> CTX[Reviewed context + ctx_ citations]
+        PROJ --> CHECK[Exact worker request check]
+        CTX --> CHECK
+        CHECK --> API[One host-controlled provider request]
+        VAL[Diagnosis and citation validator]
+        VAL --> REP[Structured investigation report]
+        REP --> ELIG[Separate 502 lab eligibility check]
+        ELIG --> PROP[Exact proposal + owner approval]
+        PROP --> CLAIM[Durable one-use claim]
+        CLAIM --> START[Fixed Docker Engine start]
+        START --> VERIFY[Independent recovery verification]
+    end
+    OWNER[Human owner] --> PROP
+    API --> PROVIDER[Groq, explicit live mode]
+    PROVIDER --> VAL
+    subgraph Worker[Networkless isolated investigator]
+        W[Verify bounded projection]
+    end
+    subgraph MCP[Networkless evidence worker]
+        MW[Health / Metrics / Logs / Traces MCP]
+    end
+    COL --> MW
+    MW --> COR
+    PROM --> COL
+    LOKI --> COL
+    TEMPO --> COL
+    PROJ --> W
+    CTX --> W
+    W --> CHECK
+```
+
+The model receives only approved typed facts and opaque citations. It cannot choose collection endpoints, query Docker, run tools or authorize recovery. The host keeps raw telemetry, credentials, target identities, corpus provenance and owner records private. Context citations (`ctx_`) cannot satisfy operational causal citations (`ev_`). See [architecture decisions](ARCHITECTURE.md) and the [agent runbook](agent/README.md).
+
+### Technology stack
+
+| Layer | Components |
+| --- | --- |
+| Services | Python, FastAPI, PostgreSQL, Docker Compose |
+| Observability | OpenTelemetry, Prometheus, Loki, Tempo, Grafana Alloy |
+| Evidence access | Health, Metrics, Logs and Traces MCP servers; fixed host-side Loki reads |
+| Investigation | Python, Pydantic contracts, Bubblewrap networkless worker, Groq `openai/gpt-oss-120b` (explicit live mode) |
+| Retrieval | E5 embeddings, BM25, RRF, Qdrant; optional MiniLM reranker in the evaluation toolkit |
+| Recovery | Separate rootless Docker lab, owner-controlled local approval, durable claim and restricted Engine start |
+
+Code and Git MCP servers exist for development, but the operational investigator has no direct access to them. LangGraph is implemented and evaluated; V1 uses the single-call path.
 
 ## Quick start
 
-The public examples use fixtures included in the checkout. They need no
-provider key, Docker daemon, model download, benchmark data or owner records.
-The examples run the actual restricted workers with mock responses or an
-offline HTTP transport. The recovery example uses a fake executor.
-
-### Setup
-
-Use a full Git checkout and run commands from its root as a non-root user.
-The verified environment was Arch Linux on WSL2. The workers require
-unprivileged user namespaces, `/usr/bin/bwrap`, `/usr/lib` and Linux
-`unshare`. Use CPython 3.12 for the agent and a recent `pip` with
-`--python` support. Keep the base interpreter installed because the worker
-mounts its executable and standard library. The test examples also need
-`/usr/bin/python3.14` for the MCP worker.
-
-For a fresh checkout, use the project’s pinned direct dependencies.
-Package installation needs access to the wheels. The demonstration itself
-runs with external networking disabled.
+These commands were verified from a full checkout on Arch Linux under WSL2. The offline demonstration uses a synthetic response and makes **no provider or Docker request**. Use a non-root Linux account with CPython 3.12, `pip` with `--python` support, `/usr/bin/bwrap`, `/usr/lib`, `unshare` and enabled unprivileged user namespaces. Dependency installation requires package access; the demonstration itself runs without network access.
 
 ```bash
+git clone https://github.com/tanmaypsb/Shira.git
+cd Shira
 python3.12 -m venv --without-pip agent/.venv
 pip --python agent/.venv/bin/python install --only-binary=:all: -r agent/requirements-dev.txt
 pip --python agent/.venv/bin/python check
-```
-
-### See an inconclusive diagnosis
-
-```bash
 unshare --user --map-current-user --net env -i HOME="$HOME" PATH=/usr/bin:/bin agent/.venv/bin/python -B -m agent.baseline.investigator --demo
 ```
 
-The JSON should show `mode=offline_mock`, HTTP 500, `causal_status=inconclusive`,
-`root_cause=null` and missing corroboration. The worker checks the projected
-request before the mock response is accepted. A failed isolation check
-blocks inference.
+Expect `mode=offline_mock`, HTTP `500`, `causal_status=inconclusive` and `root_cause=null`. The worker verifies the bounded request before accepting the synthetic reply.
 
-### Exercise the operational paths
+### Investigate local telemetry
 
-Install the MCP packages in the location mounted by the broker.
-
-```bash
-/usr/bin/python3.14 -m venv --without-pip mcp-servers/health/.venv
-pip --python mcp-servers/health/.venv/bin/python install --only-binary=:all: mcp==1.30.0 httpx==0.28.1
-pip --python mcp-servers/health/.venv/bin/python check
-```
-
-Run the focused checks below. They cover the four manual investigation
-outcomes, the same cases with a disposable context fixture, synthetic
-recovery and the one-use outage continuation. The release check passed
-**10 tests**. The context fixture supplies the reviewed summary locally.
-It does not query Qdrant.
-
-```bash
-unshare --user --map-current-user --net env -i HOME="$HOME" PATH=/usr/bin:/bin agent/.venv/bin/python -B -m pytest -q -p no:cacheprovider --tb=short agent/tests/test_operational.py::test_end_to_end agent/tests/test_operational_rag.py::test_investigate agent/tests/test_recovery.py::test_synthetic_recovery_and_restart agent/tests/test_operational_live.py::test_continue_one_unused_outage
-```
-
-The previously verified full agent, capture, baseline and causal regression
-run passed **1,070 tests**. See the [agent guide](agent/README.md) for the
-remaining checks and the [retrieval guide](rag/README.md) for the separate
-CPU environment.
-
-## Local investigation
-
-To investigate real local telemetry with mock inference, use a disposable
-WSL2 lab with Docker Desktop integration, Compose v2, Bash and curl.
-Use a trusted network. The Compose configuration publishes service ports,
-including PostgreSQL, and Alloy reads the Docker socket. Keep this lab
-separate from production and sensitive workloads.
-
-For a new lab, create a private `.env` with a generated database password.
-The subshell refuses to overwrite an existing file. If you already have a
-configured lab, keep its existing database settings.
+This optional path needs Docker Desktop WSL integration, Docker Compose v2, Bash and curl. Use a **disposable trusted lab**: Compose publishes service ports, including PostgreSQL, and Alloy reads the Docker socket. The following commands build the service images and start only the dependencies needed for this investigation. Create `.env` only for a fresh lab; the command refuses to overwrite it.
 
 ```bash
 (umask 077; set -C; python3.12 -c 'import secrets; print("POSTGRES_DB=shira"); print("POSTGRES_USER=shira"); print("POSTGRES_PASSWORD=" + secrets.token_hex(24))' > .env)
-```
-
-Build the local services and start the required application and telemetry
-dependencies. Compose selects the instrumented Orders entrypoint.
-
-```bash
 docker compose build gateway orders payments inventory
 docker compose up -d --no-build --wait --wait-timeout 90 gateway prometheus loki alloy
-```
-
-Check readiness before sending traffic. Each endpoint should return HTTP 200.
-
-```bash
 for url in http://127.0.0.1:8000/health http://127.0.0.1:8001/health http://127.0.0.1:9090/-/ready http://127.0.0.1:3100/ready http://127.0.0.1:3200/ready; do
   curl -fsS --max-time 5 -o /dev/null -w '%{http_code} %{url_effective}\n' "$url" || break
 done
-```
-
-Send **one** ordinary request to the quiet lab. Allow time for ingestion,
-then investigate the last 30 seconds. The CLI reads telemetry and emits a
-`c1-operational-v1` JSON report. It does not inject faults or create traffic.
-
-```bash
 curl -fsS --max-time 10 -o /dev/null -w 'Gateway HTTP %{http_code}\n' http://127.0.0.1:8000/orders
 sleep 19
 env -u GROQ_API_KEY agent/.venv/bin/python -B -m agent.operational --lookback-seconds 30 --mock
 ```
 
-For a healthy result, look for `collection=ready`, `validation=accepted`,
-`diagnosis.outcome=healthy`, one attempt and zero wire sends. An empty or
-ambiguous Tempo search, delayed telemetry or missing operation spans can
-prevent inference. A null investigation means no model attempt occurred.
-Inspect the source statuses and evidence gap before drawing conclusions.
-The supported lookback is 1–45 seconds. Short windows may lack two usable
-Prometheus scrapes, and an absent 5xx series does not establish zero errors.
+For a complete healthy result, inspect the `c1-operational-v1` report for `collection=ready`, `validation=accepted`, `diagnosis.outcome=healthy`, one mock attempt and zero provider wire sends. Delayed or ambiguous traces and missing operation evidence can stop inference; a null investigation means no model attempt occurred. The supported lookback is 1–45 seconds. Stop the disposable Compose services with `docker compose stop` when finished. The [C1 guide](agent/README.md#c1-manual-investigation) explains the report and replay modes.
 
-The manual CLI also offers explicit `--live` mode for a single Groq call.
-It requires separate approval for disclosure, cost and quota, and a
-host-only credential. The public demonstration uses `--mock`.
+Optional C2 retrieval requires a separately provisioned, independently pinned approved generation and the dedicated RAG environment. It is **not** required for C1. Follow the [C2 guide](agent/README.md#c2-opt-in-operational-retrieval) and [generation procedure](rag/README.md); do not substitute an unverified Qdrant collection.
 
-When finished, stop the services in your disposable Compose project with
-`docker compose stop`. This retains its volumes.
+### Human-approved recovery
 
-## Architecture
+Recovery is an isolated acceptance procedure, not a general CLI for arbitrary containers. The [C4 runbook](agent/README.md#c4-isolated-orders-recovery) describes the dedicated rootless engine, seven-container lab, synthetic two-record fixture and owner pinning. A healthy baseline precedes one separately authorized Orders stop. The host then requires a matching Gateway `502`, failed client span, independently verified stopped target, direct readiness failure and healthy dependencies.
 
-```mermaid
-flowchart TD
-    A[Manual incident scope] --> B[Host evidence broker]
-    B --> C[Health, Metrics, Logs and Traces MCP]
-    C --> D[Correlate HTTP, access records and operation spans]
-    D --> E[Typed evidence and opaque citations]
-    R[Optional approved retrieval] --> E
-    E --> F[Networkless worker verifies request]
-    F --> G[Host sends one structured request]
-    G --> H[Host validates diagnosis and citations]
-    H --> I[Investigation report]
-    I --> J[Separate isolated lab eligibility check]
-    J --> K[Exact proposal and human approval]
-    K --> L[Durable claim and one fixed Docker start]
-    L --> M[Independent recovery verification]
-```
-
-- **Collection.** FastAPI services use PostgreSQL and OpenTelemetry.
-  Prometheus, Loki and Tempo provide metrics, logs and traces. The host
-  controls the allowed endpoints and binds trace lookup to the discovered
-  request. The isolated recovery collector also checks the container and
-  network identity independently.
-- **Investigation.** The worker verifies the allowlisted projection in a
-  networkless Bubblewrap sandbox. The trusted host owns provider access.
-  The default is one structured call, no tools, no retry and no
-  reconsideration. The host resolves citations and checks their meaning.
-  Raw telemetry, credentials, private identifiers and evaluator judgments
-  stay outside the model request. The investigator has no Docker, shell,
-  Code MCP or Git MCP authority.
-- **Optional retrieval.** [C2](agent/README.md#c2-opt-in-operational-retrieval)
-  uses CPU E5 embeddings, Qdrant, BM25 and reciprocal rank fusion. It
-  requires an approved corpus and independently retained generation and
-  manifest bindings. The host verifies the vector inventory before and
-  after search. Only a reviewed summary can enter the request. Context
-  citations use `ctx_` and cannot replace `ev_` incident citations.
-  [Provisioning and policy](rag/README.md) are separate from the default
-  workflow.
-- **Recovery.** The [C4 runbook](agent/README.md#c4-isolated-orders-recovery)
-  requires a dedicated rootless Docker lab, a fresh report, the exact
-  target and explicit local approval. The owner independently retains
-  the report and approval digests. A durable claim and wire record
-  precede the fixed Engine start. The two-minute freshness window starts
-  at capture close. Uncertain delivery requires read-only reconciliation.
-  An acknowledgement alone cannot establish recovery.
-
-The executor limits dispatch to one attempt under trusted local ownership,
-exclusive lab control and a preserved registry. The Engine cannot atomically
-combine the final inspection and start. Local pins protect consistency
-under those assumptions. The model cannot grant approval or change scope.
+The owner reviews and types approval for the **exact** proposal digest. Only then can the executor persist a one-use claim and send one fixed Engine start to the immutable target ID. Fresh readiness, correlated Gateway and Orders `200`, successful checkout and read, dependency health and an unchanged fixture determine recovery. An uncertain dispatch is reconciled read-only; it is never retried automatically. Mock or replay investigation cannot authorize ordinary recovery.
 
 ## Measured results
 
-### Architecture selection
+### Causal architecture comparison
 
-The [B6 comparison](evaluation/causal/RESULTS.md) used eight independent
-incidents across development and held-out splits. Running both architectures
-on the same frozen views produced 16 evaluations. Each split contained
-two distinguishable HTTP 500 failures, a healthy control and a limited
-view requiring causal abstention.
+The [B6 protocol and results](evaluation/causal/RESULTS.md) evaluated eight independently captured incidents twice, giving 16 architecture-case evaluations. Each split had two distinguishable failures, a positive healthy control and a limited-evidence case requiring abstention. The frozen policy required an additional supported cause for LangGraph to replace the single-call baseline.
 
-| Investigator | Split | Supported causes | Correct abstention | Total tokens | Median end-to-end ms |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Single-call | Development | 2/2 | 1/1 | 6,189 | 1,832.92 |
-| LangGraph | Development | 2/2 | 1/1 | 6,049 | 1,663.13 |
-| Single-call | Held-out | 2/2 | 1/1 | 6,352 | 1,405.11 |
-| LangGraph | Held-out | 2/2 | 1/1 | 5,962 | 1,653.78 |
+| Investigator | Split | Correct cases | Supported causes | Abstentions | Tokens | Median end-to-end |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Single-call | Development | 4/4 | 2/2 | 1/1 | 6,189 | 1,832.92 ms |
+| LangGraph | Development | 4/4 | 2/2 | 1/1 | 6,049 | 1,663.13 ms |
+| Single-call | Held-out | 4/4 | 2/2 | 1/1 | 6,352 | 1,405.11 ms |
+| LangGraph | Held-out | 4/4 | 2/2 | 1/1 | 5,962 | 1,653.78 ms |
 
-Every run completed 4/4 cases, classified symptoms and health correctly
-in 4/4, resolved 8/8 citations and passed semantic support in 4/4.
-There were zero unsupported causes, healthy false positives or operational
-failures. Across the four runs, 16 sends consumed 24,552 tokens.
+All 16 attempts passed worker isolation and used one provider send each, consuming 24,552 tokens. Both held-out runs tied on all four cases with zero additional supported causes. LangGraph remains an evaluated alternative; single-call remains V1's default. This small benchmark covers familiar mechanisms and does not establish general accuracy. The earlier [B5 pilot](PROGRESS.md#b5-closed--measured-one-call-baseline) also retains validation failures.
 
-The frozen policy required at least one additional supported causal
-diagnosis. The baseline reached 2/2, and all four held-out cases tied.
-LangGraph had zero causal gain. It used fewer total held-out tokens, but
-its median was 1,514 versus 1,513 and its median latency was higher.
-Neither live split triggered reconsideration. The single-call investigator
-remains the default, with LangGraph retained as an evaluated alternative.
+### Retrieval evaluation
 
-The earlier [B5 pilot](PROGRESS.md#b5-closed--measured-one-call-baseline)
-completed four of 12 cases. Eight operational failures included six
-generic validation failures. Those results remain part of the record.
+On the approved 125-chunk snapshot, the [held-out retrieval evaluation](rag/README.md#stage-6-retrieval-evaluation) measured four methods on 37 answerable questions. RRF without reranking had **81.6% recall@5** and **91.9% hit rate@5**. Optional MiniLM reranking had 74.7% recall@5. Warm median retrieval was **51.48 ms** for RRF and **1,269.87 ms** for MiniLM in that evaluation. Those timings exclude full operational subprocess startup. One development judgment omission remains recorded; retrieval has no verified abstention for unanswerable questions.
 
-### Isolated recovery and live acceptance
+### Operational acceptance
 
-| Check | Inference | Actual Docker dispatches | Independent recovery verification |
-| --- | --- | ---: | ---: |
-| C4 | One mock investigation | 1 | 14.593 s |
-| C5 | One live outage investigation | 1 | 9.272 s |
+| Check | Inference | Provider sends | Recorded tokens | Result |
+| --- | --- | ---: | ---: | --- |
+| C4 isolated recovery | Mock | 0 | — | One owner-approved start; independent recovery in **14.593 s** |
+| C5 healthy | Live | 1 | 1,118 | Accepted, evidence-cited healthy diagnosis |
+| C5 healthy + approved context | Live | 1 | 1,292 | Accepted with `reads_database` context; **44.794 s** retrieval plus **993.58 ms** provider time |
+| C5 stopped Orders | Live | 1 | 1,418 | Accepted `orders_process_unavailable`; one owner-approved start; independent recovery in **9.272 s** |
 
-Both runs required a human to approve the exact proposal and retain the
-approval pin. Each verified the same running container, direct readiness,
-a fresh correlated HTTP 200, checkout, read, healthy peers and both
-unchanged synthetic orders. Verification times exclude owner review.
-Both completed scoped cleanup.
+C5 used three live `openai/gpt-oss-120b` calls, zero retries and 3,828 reported tokens against 21,233 reserved. The outage investigation identified service unavailability; the reason for the stop remained unknown. Both recovery demonstrations verified the same container, fresh correlated HTTP `200`, checkout, read, healthy dependencies and preservation of both synthetic records. The most recent full affected offline run passed **1,070 tests**. These are acceptance checks, not estimates of production reliability or general model accuracy. The owner attested to free-tier eligibility and quota; the project did not independently verify billing status with the provider.
 
-[C5](agent/README.md#c5-live-operational-acceptance) used three live
-`openai/gpt-oss-120b` requests with medium reasoning and zero retries.
-The healthy checks consumed 1,118 and 1,292 tokens. The stopped Orders
-investigation consumed 1,418. All three diagnoses passed validation.
-Total consumption was **3,828 tokens** against **21,233 reserved**.
-The approved context lookup took **44.794 seconds** separately from
-the 994 ms provider call. The same outage trace also exercised C1’s
-pre-inference rejection of a missing Orders server span, with zero
-additional sends.
+## Security model
 
-The first lab expired after the two healthy calls. A separately authorized
-continuation bound the original receipts and closed journal to a new lab
-for the unused outage request. The owner attested to free-tier eligibility,
-quota and exclusive use. Billing and remaining quota were not independently
-verified with the provider.
+- **Trusted host:** fixes incident scope, endpoints, retrieval query, model budget and exact request; keeps credentials and private provenance outside the worker and model projection.
+- **Isolated worker:** has no network, Docker socket or command authority. The host compares its projection and validates model output, citation existence and semantic support.
+- **Approved context:** requires corpus approval, generation and manifest binding, source-range checks and exact server-backed vector inventory verification before and after search. Context cannot prove current incident causality.
+- **Recovery boundary:** a model diagnosis never grants action authority. Fresh host evidence, independent owner report binding, exact proposal approval and pin, durable one-use claim and pre-dispatch identity checks precede the sole lab-only start action. The safety claim is at most one authorized dispatch attempt under trusted local-owner and preserved-registry assumptions, not exactly-once external execution.
+- **Failure handling:** missing evidence can prevent inference; ordinary retrieval unavailability can fall back to evidence-only investigation; integrity or disclosure violations fail closed. No automatic model retry, approval, remediation retry or unrestricted tool use is available.
 
-## Limits
+## Repository map
 
-- Four held-out cases and three live acceptance requests cover familiar
-  mechanisms. They cannot establish general accuracy, statistical
-  significance, live abstention or production reliability. The benchmark
-  review was model-assisted. Logs and spans share instrumentation.
-- The production inventory fingerprint changed across a WSL interruption
-  during C5. The cause remains unresolved. Production services were
-  stopped at both checks. The second lab’s inventory matched before and
-  after cleanup.
-- Direct application dependencies are pinned. Transitive packages, base
-  images and mutable infrastructure tags limit build reproducibility.
-- Production remediation, automatic patching and PR generation are deferred.
-  The supported recovery action is restricted to the isolated Orders lab.
+| Path | Purpose |
+| --- | --- |
+| [`apps/`](apps/) | Gateway, Orders, Payments and Inventory services |
+| [`mcp-servers/`](mcp-servers/) | Evidence MCP servers and separate development Code/Git servers |
+| [`agent/`](agent/) | Operational investigator, evidence boundaries, reports and isolated recovery |
+| [`rag/`](rag/) | Approved corpus, generation management and retrieval evaluation |
+| [`evaluation/`](evaluation/) | Frozen capture, baseline and causal benchmark protocols and results |
+| [`infrastructure/`](infrastructure/) | Prometheus, Loki, Tempo and Alloy configuration |
 
-[Architecture and decisions](ARCHITECTURE.md) · [Progress and failure record](PROGRESS.md) ·
-[Agent runbooks](agent/README.md) · [Benchmark protocol](evaluation/causal/BENCHMARK.md)
+## Limitations and roadmap
+
+V1 supports a narrow route and a single isolated recovery action. It has no autonomous alert-to-investigation loop, general fault coverage, production remediation or automatic PR generation. The three live calls are too few to establish live abstention or general diagnostic accuracy. Shared log/span instrumentation can share failure modes. Short windows can lack usable Prometheus counter pairs, and Tempo discovery can be delayed or ambiguous. The 44.794-second C5 retrieval shows that warm retrieval benchmarks do not predict cold operational latency.
+
+Across a WSL interruption during C5, the **production inventory fingerprint changed for an unresolved reason**. Production services were stopped at both checks; the second isolated lab's inventory matched before and after cleanup. No causal explanation for that inventory change is claimed. Direct application dependencies are pinned, but transitive dependencies and mutable base or infrastructure images limit build reproducibility.
+
+The original seven-phase roadmap includes broader detection evaluation, additional incident families, patch and PR generation, larger benchmarks, fine-tuning and a dashboard. Those remain future work; the [progress record](PROGRESS.md) distinguishes completed milestones from open items.
+
+## License
+
+Shira's original repository code and documentation are available under the [MIT License](LICENSE), copyright © 2027 tanmaypsb. Third-party dependencies, models and container images retain their own licenses and notices.
