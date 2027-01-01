@@ -33,6 +33,7 @@ def _storage(registry, record, *, create=False):
 
 
 def index(registry, app_id, service, approval: Approval):
+    from .reviewed import permitted
     record = registry.get(app_id)
     target = record.application.service(service)
     root = Path(record.application.root)
@@ -44,7 +45,7 @@ def index(registry, app_id, service, approval: Approval):
         if path not in allowed or path in seen:
             raise ValueError("Source outside approval scope")
         seen.add(path)
-        data = read(root, str(Path(target.directory) / path))
+        data = read(root, permitted(root, target.directory, path))
         if sha256(data).hexdigest() != file.sha256:
             raise ValueError("Source changed")
         text = data.decode()
