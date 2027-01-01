@@ -2,7 +2,15 @@
 
 The initial handoff came from the owner and the original workbook. The workbook's status cells are outdated. The RAG sections below record checks performed against the repository.
 
-## Current checkpoint
+## V1 checkpoint
+
+The [release overview](README.md) and [C5 acceptance record](agent/README.md#c5-live-operational-acceptance)
+cover the selected investigator, approved retrieval, isolated recovery and
+the three live operational checks. The earlier checkpoints below record
+the project's development history. Production reliability and PR generation
+remain outside V1.
+
+## Earlier checkpoints
 
 - V1 baseline B1–B5 published. B6 selected the single-call investigator as the V1 default. C1 passed local mock acceptance for Gateway `GET /orders`.
 - Phase 3, Investigation Agent. The six MCP servers precede the RAG milestone.
