@@ -32,8 +32,38 @@ def relative(value: str) -> str:
     return value
 
 
+class SourceRange(Record):
+    path: str
+    sha256: Digest
+    first: int = Field(ge=1, le=65536)
+    last: int = Field(ge=1, le=65536)
+
+    @model_validator(mode="after")
+    def check(self):
+        relative(self.path)
+        if not 0 <= self.last - self.first < 40:
+            raise ValueError("Invalid approved lines")
+        return self
+
+
+class CommitDiff(Record):
+    path: str
+    before: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
+    after: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
+    before_sha256: Digest
+    after_sha256: Digest
+
+
+class Excerpt(Record):
+    citation: str = Field(pattern=r"^ctx_[0-9a-f]{64}$")
+    text: str = Field(min_length=1, max_length=1600)
+
+
 class Integration(Record):
     adapter: Name
+    ranges: tuple[SourceRange, ...] | None = Field(default=None, min_length=1, max_length=3)
+    diff: CommitDiff | None = None
+    trace_details: bool | None = None
     url: str | None = Field(default=None, max_length=300)
     label: Name | None = None
     file: str | None = None
@@ -43,10 +73,21 @@ class Integration(Record):
     token_env: str | None = Field(default=None, pattern=r"^SHIRA_SOURCE_[A-Z0-9_]{1,40}_TOKEN$")
 
 
+class Thresholds(Record):
+    http_status: int = Field(default=500, ge=400, le=599)
+    error_logs: int = Field(default=5, ge=1, le=200)
+    failed_traces: int = Field(default=2, ge=1, le=20)
+    slow_ms: int = Field(default=2000, ge=1, le=86400000)
+    slow_traces: int = Field(default=3, ge=1, le=20)
+    consecutive: int = Field(default=2, ge=1, le=20)
+    cooldown_seconds: int = Field(default=300, ge=0, le=86400)
+
+
 class Service(Record):
     name: Name
     directory: str = "."
     language: Language
+    thresholds: Thresholds = Thresholds()
     integrations: tuple[Integration, ...] = Field(min_length=1, max_length=8)
 
     @model_validator(mode="after")
@@ -104,14 +145,64 @@ class Incident(Record):
         return self
 
 
+class Failure(Record):
+    trace: Digest
+    span: Digest
+    dependency: Digest
+    start_ns: int = Field(gt=0)
+    end_ns: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def check(self):
+        if self.start_ns > self.end_ns:
+            raise ValueError("Invalid failure interval")
+        return self
+
+
+class Trace(Record):
+    ref: Digest
+    duration_ms: int | None = Field(ge=0, le=86400000)
+    failed: bool | None
+    failure: Failure | None = None
+
+    @model_validator(mode="after")
+    def check(self):
+        if self.failure and (self.failed is not True or self.ref != self.failure.trace):
+            raise ValueError("Invalid failed trace")
+        return self
+
+
+class LogGroup(Record):
+    ref: Digest | None
+    count: int = Field(ge=1, le=200)
+    errors: int = Field(ge=0, le=200)
+
+
 class Observation(Record):
     status: Literal["observed", "empty", "unavailable", "rejected", "timeout"]
     kind: Literal["http_status", "process_state", "container_state", "up", "log_count",
                   "trace_count", "source_count", "revision"]
     value: int | Literal["running", "stopped"] | str | None = None
+    traces: tuple[Trace, ...] = Field(default=(), max_length=20)
+    groups: tuple[LogGroup, ...] = Field(default=(), max_length=50)
+    failures: tuple[Failure, ...] = Field(default=(), max_length=20)
+    excerpts: tuple[Excerpt, ...] = Field(default=(), max_length=3)
 
     @model_validator(mode="after")
     def check(self):
+        if self.excerpts and (self.kind not in ("source_count", "revision") or self.status != "observed"):
+            raise ValueError("Unexpected excerpts")
+        if self.failures and (self.kind != "log_count" or self.status != "observed"
+                              or any(f.trace not in {g.ref for g in self.groups if g.errors}
+                                     for f in self.failures)):
+            raise ValueError("Invalid log evidence")
+        if self.traces and (self.kind != "trace_count" or len(self.traces) != self.value
+                            or len({t.ref for t in self.traces}) != len(self.traces)):
+            raise ValueError("Invalid trace set")
+        if self.groups and (self.kind != "log_count" or sum(g.count for g in self.groups) != self.value
+                            or any(g.errors > g.count for g in self.groups)
+                            or len({g.ref for g in self.groups}) != len(self.groups)):
+            raise ValueError("Invalid log groups")
         if self.status != "observed":
             if self.value is not None:
                 raise ValueError("Unexpected observation")
@@ -137,6 +228,10 @@ class Evidence(Record):
 
     @model_validator(mode="after")
     def check(self):
+        failures = list(self.observation.failures) + [t.failure for t in self.observation.traces if t.failure]
+        if any(not self.incident.start.timestamp() * 1e9 <= f.start_ns <= f.end_ns <= self.incident.end.timestamp() * 1e9
+               for f in failures):
+            raise ValueError("Out-of-window failure")
         if self.recorded.utcoffset() != timedelta(0) or self.recorded < self.incident.end:
             raise ValueError("Invalid recording time")
         if self.observation.kind not in {
