@@ -21,6 +21,12 @@ An HTTP error does not identify its cause. In a service chain, the same Gateway 
 
 V1 is a **manual, read-only investigation workflow** for Gateway `GET /orders`. Approved retrieval can add architectural context. A separate, owner-authorized isolated lab supports one recovery action: starting the exact verified stopped Orders container after explicit human approval. Shira does not detect incidents autonomously or repair production services.
 
+### V2 Stage 1 · External applications
+
+The `python -m shira` backend discovers Python and Node.js projects, registers services in a private SQLite database and collects evidence through configured read-only adapters. It runs independently of the demonstration stack. Reports cite observed HTTP errors or stopped runtimes and leave the cause unresolved. The six scoped MCP servers bind each session to one service and registration revision. HTTP integrations require an explicit port on `127.0.0.1` or `[::1]`.
+
+The Stage 1 review recorded **576 passing tests and 2 skipped**. Disposable Python and Node.js services and MCP stdio sessions ran in an isolated network. Docker, Prometheus, Loki and Tempo responses were simulated. Local search uses per-application SQLite FTS5 indexes. Application-specific Qdrant hybrid retrieval remains pending. See the [V2 setup and verification guide](shira/README.md).
+
 ## Capabilities
 
 | Area | Implemented V1 behavior |
@@ -191,6 +197,7 @@ C5 used three live `openai/gpt-oss-120b` calls, zero retries and 3,828 reported 
 | [`apps/`](apps/) | Gateway, Orders, Payments and Inventory services |
 | [`mcp-servers/`](mcp-servers/) | Evidence MCP servers and separate development Code/Git servers |
 | [`agent/`](agent/) | Operational investigator, evidence boundaries, reports and isolated recovery |
+| [`shira/`](shira/) | V2 application registry, scoped adapters, MCP interfaces and local retrieval |
 | [`rag/`](rag/) | Approved corpus, generation management and retrieval evaluation |
 | [`evaluation/`](evaluation/) | Frozen capture, baseline and causal benchmark protocols and results |
 | [`infrastructure/`](infrastructure/) | Prometheus, Loki, Tempo and Alloy configuration |
