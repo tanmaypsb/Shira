@@ -871,27 +871,348 @@ failure, insufficient evidence, failed validation, mock or replay output,
 staleness, healthy result, inconclusive cause or unsupported target
 prevents eligibility. The provisional maximum age is two minutes from
 scope close. The decision time must be UTC, at or after scope close and
-strictly before expiry. There is no action executor or approval path.
+strictly before expiry. C3 has no action executor or approval path.
 
 The restart allowlist is empty. Restarting Orders cannot restore an
 unavailable PostgreSQL dependency or repair a deterministic serialization
 defect. Neither diagnosis supports a database restart. Context can never
 supply the missing evidence.
 
-For C4, consider a separately approved isolated Orders process that has
-stopped unexpectedly. Require a fresh Gateway 502 with a matching failed
-Orders client span, independent direct readiness failure, exact owned
-container and image identity, confirmed stopped process, healthy PostgreSQL
-and healthy peer services. Exclude planned stops, configuration changes,
-dependency outages, ambiguous network failures and repeated crashes. The
-existing HTTP 200/500 contract cannot establish this case. It needs a new
-reviewed evidence path and an explicit action policy.
+## C4 isolated Orders recovery
 
-The proposed recovery action is to start that exact stopped container once.
-A future operator would approve the exact proposal and decision digest,
-incident, action, target identity and expiry. Recheck the condition and target immediately
-before acting. Consume a durable one-use claim before dispatch. On uncertain
-delivery, reconcile process state and receipts without repeating the action.
-Verify target readiness, a fresh Gateway and Orders HTTP 200 chain, checkout
-and read, and unchanged data. Stop for human review on failed recovery.
-No restart effectiveness has been measured.
+The separate `agent.recovery` package supports one isolated lab scenario.
+The only action is `start_stopped_orders_container`. C1 and C2 retain
+their HTTP 200 and 500 contracts. C3 denies all operational actions.
+The C4 implementation passed synthetic tests with fake dispatch and
+mock HTTP transport. One isolated Docker acceptance on 2027-01-01
+demonstrated actual outage capture, mock diagnosis and human-approved
+recovery. Live inference accuracy and production recovery remain unmeasured.
+
+### Evidence and authority
+
+The host issues a bounded Gateway GET /orders with a fresh trace ID. It
+matches the access record by peer, time and status, verifies the client
+span's parent, exact upstream URL and connection error, and requires HTTP
+502. The v3 lab plan and outage contract bind the healthy Orders endpoint
+ID, private IPv4 address, subnet, target, image and network. The host
+matches Docker's container and network views before probing port 8000
+at /health directly. The stop check requires the original endpoint to
+be absent from the bridge, the container's endpoint and address fields
+to be empty, and no peer to reuse its address or endpoint ID. The direct
+probe must then observe a refused connection, a bounded connection
+timeout or host unreachable during connect at that verified address.
+The latter two observations can alternate only for the same removed
+endpoint, exact target, network and stop timestamp. A response timeout, DNS
+failure, foreign member or contradictory binding blocks acceptance.
+Docker inspection must show the exact stopped container, expected image, service, network
+and enabled administrative state. PostgreSQL, Gateway, Inventory and
+Payments must be healthy. The lab operator must separately rule out
+administrative disablement and recurring crashes. The stopping reason
+remains unknown. A 502 alone, a dependency outage, serialization failure,
+healthy workload, incomplete evidence or unsupported claim cannot qualify.
+
+The networkless worker receives just four opaque references and fixed
+typed observations. The C4 prompt and answer are separate from B6.
+One mock or exact replay call uses the B6 limits of 30 seconds, 12,000
+estimated input tokens, 4,096 completion tokens, one attempt and zero
+retries. There are no tools, reconsideration or live model requests.
+The host checks citation roles, semantic support, usage and the exact
+request. Inconclusive answers cannot authorize recovery. Mock and replay
+are eligible solely under an explicitly owner-authorized C4 lab session.
+
+The trusted local owner controls the executable, clock, private root and
+separately retained pins. These checks provide local consistency, with no
+cryptographic authentication of the owner. Use a single canonical Linux
+filesystem with reliable exclusive creation, directory locking and fsync.
+Protect the whole account, including the pins. An actor who can replace
+both the ledger and the independent pins, restore stale filesystem
+snapshots or run arbitrary code as the owner falls outside this model.
+Do not copy a registry or restore its pre-dispatch state.
+
+### Proposal, approval and recovery
+
+`Workflow.collect()` stores the original normalized evidence. The host
+rechecks it against the pinned investigation before proposing. The
+proposal binds the lab, exact resource IDs, action, evidence and report
+digests, incident, expiry and verification requirements. Its lifetime
+ends at the earlier of lab expiry and two minutes from capture close.
+An owner must inspect the full target and enter the exact approval phrase
+at a local terminal. The approval has its own independent digest pin.
+Revocation is available before claim. No report or provider label can
+substitute for this operation.
+
+The journal records proposed, approved, claimed, dispatching,
+action_acknowledged and verifying states. Terminal states include
+recovered, recovery_failed, unverified, uncertain, rejected, expired and
+revoked. Canonical JSON records are flushed and published exclusively,
+with a digest link to the previous entry. A nonblocking root lock protects
+transitions. A per-target durable claim precedes preflight. A second
+exclusive wire record precedes the fixed Engine POST. Claims survive
+process restart and block reuse, including a crash before dispatch.
+The guarantee is at most one authorized dispatch attempt under the local
+trust assumptions. Docker acknowledgement can be lost.
+
+Preflight takes at most 10 seconds. Recheck ownership, the same stop
+timestamp, exact target, readiness, dependencies, bindings and expiry.
+Dispatch has a 10-second ceiling bounded by remaining approval time.
+Verification has 30 seconds. It requires a running unchanged target,
+direct readiness, a new correlated HTTP 200 with checkout and read,
+healthy peers and both expected synthetic records. The fixture digest
+uses compact UTF-8 JSON with sorted keys and rows ordered by order ID.
+The comparison includes every field. No recovery check writes data.
+Acknowledgement alone leaves
+recovery unverified. No automatic rollback or further start is allowed.
+
+The sanitized `c4-recovery-v1` report distinguishes synthetic from
+isolated Docker execution. It records the action, opaque target, claim,
+approval, dispatch, verification, timing, citations and data outcome.
+Use `Workflow.verify_report(report)` to recompute against the private
+records. A consistent serialized report alone proves no authority.
+
+### Proposed real acceptance procedure
+
+Each session requires separate owner authorization for lab creation, one
+controlled Orders stop, the exact recovery proposal and scoped cleanup.
+This is a preparation guide. The first isolated preparation stopped at
+readiness because Tempo 2.9.0 rejected `-usage-reporting.enabled`.
+The controller now uses `-reporting.enabled=false` and requires live
+readiness before seeding. A second session passed this check and seeded
+the fixture. Its lease expired before the lab pin and healthy workload.
+Both labs were cleaned up without an outage or recovery attempt.
+An expired session cannot continue to the baseline or action. If its
+private daemon stopped, first verify the retained ownership, engine
+identity, absent workload processes and disabled restart policies. Use
+the same private daemon and data root for authorized cleanup only,
+verify that no containers are running and stop the daemon afterwards.
+
+A later authorized lab passed the two-record HTTP baseline with correlated
+checkout and read. Its single controlled Orders stop was confirmed by
+Docker, but the direct readiness probe returned `EAI_AGAIN`. This is a
+temporary resolver error. It cannot qualify as connection refusal or a
+definitive missing name. The controller stopped at `stopping`, before
+the outage workload or investigation. Scoped cleanup succeeded.
+In a separate three-container diagnostic, Docker's embedded resolver
+returned one address while Orders was healthy. After the stop, the
+endpoint was removed and the resolver returned SERVFAIL. Python raised
+`EAI_AGAIN` and the original IP timed out at connect. The Gateway still
+produced HTTP 502 with a matching access record and failed client span.
+The v3 check uses the retained endpoint and confirmed removal. It keeps
+the temporary resolver error outside the accepted evidence. Recovery
+allows a new endpoint on the same network for the same immutable
+container. The host must verify its direct readiness and confirm the
+binding is stable across the fresh HTTP workload.
+
+An earlier v3 lab verified the healthy two-record response, then observed
+both a connection timeout and host unreachable for the same removed
+endpoint. The correlated HTTP 502, failed client span and stopped
+container supported one isolated mock diagnosis. The owner pinned the
+report and approved the exact proposal. The approval digest was still
+unpinned at expiry. The controller made zero recovery dispatches and
+scoped cleanup succeeded.
+
+In the successful session, the owner terminal verified and pinned the
+investigation, displayed the proposal and required the exact typed
+approval. It independently verified and retained the approval digest.
+The host checked both pins, committed a one-use claim and persisted the
+wire record before the single Engine start. The acknowledgement took
+0.343 seconds from the dispatch record. Independent verification took
+14.593 seconds of the 30-second allowance. The same Orders container
+was running and ready. A fresh correlated Gateway and Orders HTTP 200
+confirmed checkout and read, healthy peers and both unchanged records.
+The report matched the private journal before and after scoped cleanup.
+The 97.406-second report interval includes the owner's review time.
+
+The controller uses a fresh rootless engine, a private Unix socket and
+one internal bridge. The fixed probe runs in that bridge using the
+Gateway image. Health checks use container loopback. The probe reaches
+`/health` at the verified Orders address on port 8000, `gateway:8000/orders`
+and `tempo:3200` on the private bridge only. No host ports are published. Using Docker's
+timestamped Gateway logs avoids mounting a Docker socket into a log
+collector. The controller never reads production databases or volumes.
+It uses the B2 private socket and bounded subprocess controls with a
+separate C4 lifecycle. The B6 controller stays unchanged.
+
+**Prepare the owner terminal before any fault.** Use a WSL Bash terminal
+in the repository root. Keep the same session ID in both terminals. Set
+it only to the separately approved UUID4 hex value.
+
+```bash
+umask 077
+unset GROQ_API_KEY DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG
+export C4_SESSION='<approved UUID4 hex>'
+C4_ROOT="$HOME/.local/state/shira-c4"
+C4_PINS="$HOME/.local/state/shira-c4-owner-pins"
+C4_ENGINE="$HOME/.local/share/shira-b2-engine"
+C4_NAME="shira-c4-$C4_SESSION"
+C4_SOCKET="unix:///run/user/$(id -u)/$C4_NAME.sock"
+C4_DATA="$HOME/.local/share/$C4_NAME"
+c4() {
+  env -u GROQ_API_KEY agent/.venv/bin/python -B -m agent.recovery "$C4_SESSION" "$@"
+}
+c4_pin() {
+  local kind="$1" expected="$2" source="$3" actual
+  [[ "$kind" =~ ^(plan|fixture|lab|report|approval)$ && "$expected" =~ ^[0-9a-f]{64}$ ]] || return 1
+  if [[ "$kind" != fixture ]]; then
+    actual=$(sha256sum "$source") || return 1
+    [[ "${actual%% *}" == "$expected" ]] || return 1
+  fi
+  (set -C
+   umask 077
+   printf '%s\n' "$expected" > "$C4_PINS/$C4_SESSION-$kind.sha256")
+}
+```
+
+**Only after creation authorization**, record the initial production state
+with `docker compose ps -a`, `docker info --format '{{.ID}}'` and
+`docker image ls --no-trunc`. Compare the six cached images with
+`IMAGES` in [controller.py](recovery/controller.py). Use the installed
+B2 engine binaries with a fresh data root. The following is the intended
+transient unit configuration. Confirm that no existing unit, socket or
+data directory uses the session identity. Stop on any error.
+
+```bash
+install -d -m 700 "$C4_ROOT" "$C4_PINS"
+mkdir -m 700 "$C4_DATA"
+systemd-run --user --unit="$C4_NAME" --property=Delegate=yes --property=RuntimeMaxSec=3900 \
+  --setenv="PATH=$C4_ENGINE/docker:$C4_ENGINE/docker-rootless-extras:/usr/bin:/bin" \
+  --setenv="DOCKERD_ROOTLESS_ROOTLESSKIT_STATE_DIR=/run/user/$(id -u)/$C4_NAME-kit" \
+  "$C4_ENGINE/docker-rootless-extras/dockerd-rootless.sh" --host="$C4_SOCKET" \
+  --data-root="$C4_DATA/data" --exec-root="/run/user/$(id -u)/$C4_NAME-exec" \
+  --pidfile="/run/user/$(id -u)/$C4_NAME.pid"
+```
+
+Verify rootless mode, socket ownership, data root, distinct engine ID
+and empty inventory before transferring images. The read-only Desktop
+export must target only the verified private engine. The controller
+checks all immutable IDs again and refuses mismatches.
+
+```bash
+docker --host "$C4_SOCKET" info --format '{{.ID}} {{.DockerRootDir}} {{.SecurityOptions}}'
+docker --host "$C4_SOCKET" ps -a
+docker --host "$C4_SOCKET" volume ls
+docker --host "$C4_SOCKET" network ls
+C4_PROD=$(docker info --format '{{.ID}}')
+C4_ID=$(docker --host "$C4_SOCKET" info --format '{{.ID}}')
+test -n "$C4_ID" && test -n "$C4_PROD" && test "$C4_ID" != "$C4_PROD"
+```
+
+After checking the output and exact image IDs, transfer the cached images
+with a bounded pipeline. No pulls or builds are needed.
+
+```bash
+set -o pipefail
+timeout 180 docker image save shira-gateway:latest shira-orders:latest shira-payments:latest \
+  shira-inventory:latest postgres:17-alpine grafana/tempo:2.9.0 |
+  timeout 180 docker --host "$C4_SOCKET" image load
+c4 plan --engine "$C4_ID" --production-engine "$C4_PROD"
+```
+
+Inspect the printed plan and independently verify its hash against
+`$C4_ROOT/lifecycle-$C4_SESSION/plan.json`. Retain it once, using
+`c4_pin plan "$PLAN_SHA" "$C4_ROOT/lifecycle-$C4_SESSION/plan.json"`
+with the independently confirmed value. The fixture contains two orders,
+`synthetic-a` and `synthetic-b`. Verify the expected hash independently
+from the expected fields, before seeding or observing the workload.
+
+```bash
+agent/.venv/bin/python -B - <<'PY'
+import hashlib, json
+rows = [
+    dict(order_id="00000000-0000-4000-8000-000000000001", product_name="synthetic-a",
+         quantity=2, unit_price=1.25, total_price=2.5, status="created", created_at="2026-01-01T00:00:00Z"),
+    dict(order_id="00000000-0000-4000-8000-000000000002", product_name="synthetic-b",
+         quantity=3, unit_price=2.5, total_price=7.5, status="created", created_at="2026-01-02T00:00:00Z"),
+]
+print(hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest())
+PY
+c4_pin fixture 917e081df7fce233d4424f389990b1b4b2bbd4941f2b4e4497bb57594a212c6d ''
+```
+
+**Preparation and baseline.** Run `c4 prepare`. Verify the printed
+engine, network, session, image and container IDs, then retain the verified
+lab hash with `c4_pin lab "$LAB_SHA" "$C4_ROOT/$C4_SESSION/lab.json"`.
+The controller creates seven containers named `<project>-<service>`
+and one `<project>_lab` network, where project is `shira-c4-<session>`.
+The network and containers carry the project and session labels.
+Containers also carry the service and enabled administration labels.
+PostgreSQL uses a 256 MiB tmpfs and a fresh generated secret. A fixed
+transaction inserts the two records once, after initialization. The
+controller records each ownership obligation before creating a resource.
+
+Start the owner terminal as described below before the baseline. Use
+`c4 baseline` only when the owner is ready. It must verify healthy
+peers, direct readiness, HTTP 200, checkout, read and the pinned fixture.
+Review the private baseline inspection for the endpoint identity and
+address before the stop. The controller checks the same binding again.
+The stop window is two minutes from the healthy baseline. If any
+prerequisite fails, stop before activation.
+
+**Owner terminal.** After pinning the lab, run the following command
+manually in a separate WSL terminal at the repository root, with
+the exact authorized session selected. Wait for `READY` before the
+controlled stop. The helper waits at most five minutes for the report,
+bounded by the lab lease. Starting it does not start the incident clock.
+
+```bash
+env -u GROQ_API_KEY agent/.venv/bin/python -B -m agent.recovery.owner "$C4_SESSION"
+```
+
+**Fault and owner approval.** With separate authorization for the
+controlled stop, run `c4 stop` once. It requires the fresh baseline
+and issues exactly one `POST /containers/<orders-id>/stop?t=5`.
+Then run `c4 capture` once. The investigator receives no controller
+intervention record. It makes one mock attempt with no provider sends.
+
+The owner process independently validates the canonical investigation
+against the captured evidence and retains its digest exclusively. Once
+the report pin exists, the host runs the following command once.
+
+```bash
+c4 propose
+```
+
+The helper checks the proposal against the pinned investigation and
+displays the remaining time and the exact approval phrase. The two-minute
+window starts at capture close. After explicit approval, the helper
+validates the approval record, independently hashes its canonical bytes
+and publishes and reads back the owner pin. Stop on interruption, expiry,
+conflicting records or a failed pin. Preserve all records for review.
+
+At the prompt, the owner must enter
+`approve start_stopped_orders_container <proposal SHA-256>` after
+checking the incident, evidence, exact target, expiry and recovery
+requirements. The terminal operation is the approval. Chat confirmation
+alone cannot substitute for it. `c4 revoke` is available before claim.
+
+**One recovery.** Run `c4 execute` once, followed by `c4 verify` on
+success. The executor rechecks the original stop, independent pins and
+current ownership before claiming and dispatching the fixed Engine
+start. The Engine does not offer an atomic compare-and-start operation.
+The exclusive lab must have no other controller or operator changing the
+target between the final inspection and dispatch.
+
+If interrupted, preserve the records. Inspect the lifecycle and use
+`c4 inspect` for an existing case. For uncertain or interrupted
+execution, `c4 reconcile` performs read-only observation without
+redispatch. A running process does not prove who started it. If a create
+or remove acknowledgement was lost, quarantine the session for an
+owner inventory review. Never repeat a stop or recovery, reset claims
+or extend expiry.
+
+**Scoped cleanup.** Under the separate cleanup authorization, use
+`c4 cleanup` only after verifying the durable ownership records.
+It removes known containers by full ID in reverse order, then the
+verified network, and requires an empty inventory. The controller
+refuses unknown resources and ambiguous create or remove operations.
+Stop only the reviewed transient service with
+`systemctl --user stop "$C4_NAME"` after successful cleanup. Retain
+the journal, pins, report and isolated engine directory. Verify the
+original production inventory and service state. No broad removal or
+production operation is part of cleanup.
+
+Allow 10–20 minutes with cached images, two to four CPU cores and
+approximately 2–4 GiB of memory. These are estimates for the observed
+12-logical-CPU, 7.6-GiB WSL environment. Each service has a 512 MiB
+limit. Preparation is bounded to 120 seconds, baseline to 30 seconds,
+stop to 20 seconds and cleanup to 75 seconds. The session lease is at
+most one hour. Measure actual latency and resource use separately.
