@@ -15,6 +15,8 @@ import httpx
 from agent.contracts import _unique
 from .contracts import Incident, Integration, Observation, Service, Source, relative
 from .projects import read, sources
+from .telemetry import Logs, trace_summary, detail
+from . import reviewed
 
 # FastMCP enables INFO logging. Avoid logging URLs and selectors on its stdio channel.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -136,7 +138,7 @@ class Loki:
             "query": f'{{service="{config.label}"}}', "start": start, "end": end, "limit": 50})
         if result["status"] != "success" or result["data"]["resultType"] != "streams":
             raise ValueError("Unexpected log response")
-        count = 0
+        logs = Logs(scope.incident)
         streams = result["data"]["result"]
         if not isinstance(streams, list) or len(streams) > 50:
             raise ValueError("Invalid streams")
@@ -144,17 +146,18 @@ class Loki:
             if stream["stream"]["service"] != config.label:
                 raise ValueError("Foreign stream")
             for timestamp, message in stream["values"]:
-                count += 1
-                if (count > 50 or not isinstance(message, str) or not re.fullmatch(r"[0-9]{1,20}", timestamp)
+                if (logs.count >= 50 or not isinstance(message, str) or not re.fullmatch(r"[0-9]{1,20}", timestamp)
                         or not start <= int(timestamp) < end):
                     raise ValueError("Invalid log window")
-        return observed(self.kind, count) if count else empty(self.kind)
+                logs.add(message, int(timestamp))
+        return logs.result()
 
 
 class Tempo:
     source = "traces"
     kind = "trace_count"
-    validate = staticmethod(endpoint)
+    def validate(self, config):
+        endpoint(config.model_copy(update={"trace_details": None}))
 
     async def observe(self, scope, config):
         window = scope.incident
@@ -167,6 +170,7 @@ class Tempo:
         if len(traces) > 20:
             raise ValueError("Excess traces")
         ids = set()
+        summaries = []
         for trace in traces:
             if trace["rootServiceName"] != config.label:
                 raise ValueError("Unverified trace root")
@@ -180,7 +184,18 @@ class Tempo:
             if not re.fullmatch(r"[0-9a-f]{16}|[0-9a-f]{32}", trace_id) or trace_id in ids:
                 raise ValueError("Invalid trace identity")
             ids.add(trace_id)
-        return observed(self.kind, len(ids)) if ids else empty(self.kind)
+            summary = trace_summary(window, trace)
+            if config.trace_details and len(ids) <= 3 and summary.failed is not False:
+                try:
+                    payload = await get(config, "/api/traces/" + trace_id)
+                    match = detail(window, trace_id, config.label, payload, root_start_ns=int(stamp))
+                    if match:
+                        summary = summary.model_copy(update={"failure": match, "failed": True})
+                except (httpx.HTTPError, ValueError, TypeError, KeyError, OverflowError):
+                    pass
+            summaries.append(summary)
+        return (Observation(kind=self.kind, status="observed", value=len(ids), traces=tuple(summaries))
+                if ids else empty(self.kind))
 
 
 class LocalLogs:
@@ -195,15 +210,15 @@ class LocalLogs:
 
     async def observe(self, scope, config):
         data = read(scope.root, str(Path(scope.service.directory) / config.file), tail=True)
-        count = 0
+        logs = Logs(scope.incident)
         for line in data.splitlines()[-200:]:
             try:
                 stamp = datetime.fromisoformat(line.split(b" ", 1)[0].decode("ascii"))
             except ValueError:
                 continue
             if stamp.tzinfo and scope.incident.start <= stamp <= scope.incident.end:
-                count += 1
-        return observed(self.kind, count) if count else empty(self.kind)
+                logs.add(line.partition(b" ")[2].decode("utf-8", errors="replace"), int(stamp.timestamp() * 1e9))
+        return logs.result()
 
 
 class Process:
@@ -248,10 +263,11 @@ class Code:
     kind = "source_count"
 
     def validate(self, config):
-        require_fields(config, ())
+        require_fields(config, (), ("ranges",))
 
     async def observe(self, scope, config):
-        return observed(self.kind, len(sources(scope.root, scope.service)))
+        return Observation(kind=self.kind, status="observed", value=len(sources(scope.root, scope.service)),
+                           excerpts=reviewed.lines(scope, config.ranges or ()))
 
 
 class Git:
@@ -259,7 +275,7 @@ class Git:
     kind = "revision"
 
     def validate(self, config):
-        require_fields(config, ())
+        require_fields(config, (), ("diff",))
 
     async def observe(self, scope, config):
         # Read only the local HEAD and its ref. No hooks, subprocesses or remote access.
@@ -276,7 +292,8 @@ class Git:
                 head = matches[0]
         if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head):
             raise ValueError("Invalid Git identity")
-        return observed(self.kind, head)
+        excerpts = await reviewed.diff(scope, config.diff) if config.diff else ()
+        return Observation(kind=self.kind, status="observed", value=head, excerpts=excerpts)
 
 
 class Adapters:
