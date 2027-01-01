@@ -10,6 +10,7 @@ from .adapters import Scope, defaults
 from .contracts import Application, Evidence, Incident, Observation, Report
 from .projects import discover, opened
 from .registry import Registry
+from .reviewed import permitted
 
 
 class Backend:
@@ -27,6 +28,8 @@ class Backend:
                 raise ValueError("Hidden service directory")
             for config in service.integrations:
                 self.adapters.get(config)
+                for item in (config.ranges or ()) + ((config.diff,) if config.diff else ()):
+                    permitted(Path(app.root), service.directory, item.path)
                 if config.file:
                     with opened(app.root, str(Path(service.directory) / config.file), directory=False):
                         pass
@@ -49,7 +52,8 @@ class Backend:
         return Evidence(incident=scope.incident, source=adapter.source, adapter=config.adapter,
                         recorded=datetime.now(UTC), observation=observation)
 
-    async def collect(self, app_id, service, seconds=60, *, source=None, expected_revision=None):
+    async def collect(self, app_id, service, seconds=60, *, source=None, expected_revision=None,
+                      incident=None, monitoring=False):
         if type(seconds) is not int or not 1 <= seconds <= 900:
             raise ValueError("Expected 1–900 seconds")
         record = self.registry.get(app_id)
@@ -58,13 +62,20 @@ class Backend:
         target = record.application.service(service)
         with opened(record.application.root, target.directory):
             pass
-        end = datetime.now(UTC)
-        incident = Incident(application=record.id, revision=record.revision, service=target.name,
-                            start=end - timedelta(seconds=seconds), end=end)
+        if incident is None:
+            end = datetime.now(UTC)
+            incident = Incident(application=record.id, revision=record.revision, service=target.name,
+                                start=end - timedelta(seconds=seconds), end=end)
+        elif (incident.application, incident.revision, incident.service) != (record.id, record.revision, target.name):
+            raise ValueError("Incident scope changed")
         scope = Scope(Path(record.application.root), target, incident)
-        configs = [i for i in target.integrations if source is None or self.adapters.get(i).source == source]
+        configs = [i for i in target.integrations if (source is None or self.adapters.get(i).source == source)
+                   and (not monitoring or self.adapters.get(i).source not in ("git", "code"))]
         if not configs:
             raise ValueError("Source not configured")
+        if monitoring:
+            configs = [i.model_copy(update={"trace_details": False}) if i.adapter == "tempo" else i
+                       for i in configs]
         async with asyncio.timeout(5):
             records = await asyncio.gather(*(self._observe(scope, config) for config in configs))
         if self.registry.get(app_id) != record:
