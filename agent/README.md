@@ -22,7 +22,7 @@ agent/.venv/bin/python -B -m pytest -q -p no:cacheprovider agent/tests
 The runtime pins are in `requirements.txt`. LangChain Core 1.9.6, LangSmith
 0.18.3 and Pydantic 2.14.4 match RAG. LangChain Groq 1.2.1, Groq 1.7.0 and
 HTTPX 0.28.1 provide the async transport. LangGraph 1.3.6 is available for
-later orchestration. OpenTelemetry API 1.46.2 works without an exporter.
+the evaluated alternative. OpenTelemetry API 1.46.2 works without an exporter.
 The development environment adds Pytest 9.2.0 and OpenTelemetry SDK 1.46.2
 for in-memory span checks. The isolated environment keeps the CPU PyTorch
 and retrieval dependencies in RAG. Agent tests block DNS and socket connections.
@@ -542,7 +542,9 @@ C1 remains available through `agent.operational`. C2 uses
 and **canonical manifest digest**. It accepts mock and exact offline replay.
 The two paths share C1 collection, the structured answer schema, and host
 validation. The B6 measurements apply to the original single-call prompt.
-C2 has a separate prompt and has no measured live-model accuracy.
+C2 has a separate prompt. The [C5 live acceptance](#c5-live-operational-acceptance)
+includes one healthy investigation with that prompt and approved context.
+This single observation cannot establish accuracy.
 
 ### Scope, budgets and disclosure
 
@@ -886,7 +888,9 @@ their HTTP 200 and 500 contracts. C3 denies all operational actions.
 The C4 implementation passed synthetic tests with fake dispatch and
 mock HTTP transport. One isolated Docker acceptance on 2027-01-01
 demonstrated actual outage capture, mock diagnosis and human-approved
-recovery. Live inference accuracy and production recovery remain unmeasured.
+recovery. The later [C5 acceptance](#c5-live-operational-acceptance)
+used live inference. General accuracy and production reliability remain
+unmeasured.
 
 ### Evidence and authority
 
