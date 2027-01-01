@@ -57,14 +57,19 @@ def _check_projection(evidence, answer, window):
             raise ValueError("Unsupported causal citations")
 
 
-def _wire_size(request):
+def _wire_payload(request, *, causal=True):
     """Reconstruct the pinned Groq SDK envelope locally, without contacting the provider."""
     settings = single.SETTINGS
     body = {"messages": request.payload()["messages"], "model": settings.model,
             "include_reasoning": False, "max_completion_tokens": settings.max_completion_tokens,
-            "n": 1, "reasoning_effort": settings.reasoning_effort, **_options(single.transport_request(request)),
+            "n": 1, "reasoning_effort": settings.reasoning_effort,
+            **_options(single.transport_request(request) if causal else request),
             "service_tier": "on_demand", "stop": None, "stream": False, "temperature": 0.7}
-    return len(json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode())
+    return json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+
+
+def _wire_size(request):
+    return len(_wire_payload(request))
 
 
 class Report(Record):
