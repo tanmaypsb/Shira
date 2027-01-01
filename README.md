@@ -25,7 +25,11 @@ V1 is a **manual, read-only investigation workflow** for Gateway `GET /orders`. 
 
 The `python -m shira` backend discovers Python and Node.js projects, registers services in a private SQLite database and collects evidence through configured read-only adapters. It runs independently of the demonstration stack. Reports cite observed HTTP errors or stopped runtimes and leave the cause unresolved. The six scoped MCP servers bind each session to one service and registration revision. HTTP integrations require an explicit port on `127.0.0.1` or `[::1]`.
 
-The Stage 1 review recorded **576 passing tests and 2 skipped**. Disposable Python and Node.js services and MCP stdio sessions ran in an isolated network. Docker, Prometheus, Loki and Tempo responses were simulated. Local search uses per-application SQLite FTS5 indexes. Application-specific Qdrant hybrid retrieval remains pending. See the [V2 setup and verification guide](shira/README.md).
+The Stage 1 review recorded **576 passing tests and 2 skipped**. Disposable Python and Node.js services and MCP stdio sessions ran in an isolated network. Docker, Prometheus, Loki and Tempo responses were simulated. See the [V2 setup and verification guide](shira/README.md).
+
+### V2 Stage 2 · Monitoring and investigation
+
+The development workflow adds deterministic monitoring, durable incident state, optional model-assisted investigation and application-specific hybrid retrieval. Routine polls use no model calls. The host validates citations and requires corroborated trace and log evidence for supported dependency failures. The [Stage 2 guide](shira/STAGE2.md) covers the commands, limits and offline comparison.
 
 ## Capabilities
 
