@@ -21,6 +21,15 @@ check accepted `reads_database` and a healthy diagnosis in one attempt with
 zero external sends. C1 remains available without retrieval. Only incident
 evidence can support a diagnosis.
 
+The [C5 live operational acceptance](agent/README.md#c5-live-operational-acceptance)
+used three Groq requests across two isolated lab sessions. Both healthy
+investigations passed, including one with approved retrieval. A live
+investigation identified the stopped Orders service. After explicit
+human approval, one Docker start restored the same container. Independent
+checks verified readiness, HTTP 200, checkout, read and both synthetic
+orders. These observations cover the tested lab scenarios. Production
+reliability and general model accuracy remain unmeasured.
+
 ## What the benchmark measures
 
 Both fault mechanisms produce HTTP 500. Stopping the isolated PostgreSQL
