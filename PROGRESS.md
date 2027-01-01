@@ -2,6 +2,34 @@
 
 The initial handoff came from the owner and the original workbook. The workbook's status cells are outdated. The RAG sections below record checks performed against the repository.
 
+## V2 Stage 2 · Monitoring and adaptive investigation
+
+The [Stage 2 guide](shira/STAGE2.md) covers the monitoring loop, scoped
+evidence reads, provider selection and application-specific hybrid retrieval.
+Routine monitoring uses zero model calls. The host validates the evidence
+for a proximate dependency failure. The reason that dependency failed remains
+unknown. Repair execution stays disabled.
+
+The consolidated run passed **900 tests with 4 skipped**. The final review
+found that a trace detail could have the correct ID but a different root
+start time. The collector now checks both. All 14 affected checks passed,
+including the new mismatch case. The disposable Qdrant 1.18.0 server
+preserved the exact vector digest across repeated searches and reopening.
+The in-memory client changed one of two vectors during cosine normalization.
+
+The six-case scripted comparison used synthetic incidents and real E5 and
+Qdrant retrieval. Adaptive investigation supported both dependency failures
+and abstained on four incomplete or conflicting cases. The deterministic
+and single-call paths abstained on all six. Retrieval added context without
+changing the outcomes. Adaptive investigation is the default candidate.
+Hybrid RAG remains optional. The comparison measured workflow behavior and
+token reservations. Live provider compatibility and accuracy remain open.
+
+Stage 3 starts with real telemetry integration and broader causal reasoning.
+Other open requirements include authorized repository-level source discovery,
+durable recovery of queued incidents, Qdrant collection retention, retrieval
+performance evaluation and bounded live provider validation.
+
 ## V2 Stage 1 · Application-independent foundation
 
 The [Stage 1 guide](shira/README.md) documents the local CLI and backend.
