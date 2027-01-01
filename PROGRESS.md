@@ -2,6 +2,34 @@
 
 The initial handoff came from the owner and the original workbook. The workbook's status cells are outdated. The RAG sections below record checks performed against the repository.
 
+## V2 Stage 1 · Application-independent foundation
+
+The [Stage 1 guide](shira/README.md) documents the local CLI and backend.
+The private SQLite registry tracks application roots, services and revisions.
+Each read checks the current registration. The bounded cache holds validated
+configuration only. A revision change invalidates existing MCP sessions and
+selects a new retrieval database. The six scoped MCP interfaces accept no
+caller-supplied targets or queries. The host uses fixed numeric loopback
+HTTP endpoints with explicit ports and resolves credentials from dedicated
+environment variables.
+
+The consolidated review passed **576 tests** with **2 skipped**. This
+includes 49 Stage 1 tests, 290 V1 agent and investigator tests, 146 V1
+MCP tests and 91 RAG tests. The skipped generation checks require local
+CPU models and Qdrant. The isolated acceptance run used real Python and
+Node.js processes, local files, Git, SQLite and six MCP stdio sessions.
+Both applications produced cited HTTP 503 symptoms. Docker inspection
+used a simulated Engine over a Unix socket. Prometheus, Loki and Tempo
+used simulated HTTP responses. Docker Desktop was unavailable and the
+host had an unidentified listener on port 5432. The private network
+namespace established independence from the demo stack.
+
+Stage 1 leaves causal diagnosis unresolved. The local FTS5 index stores
+reviewed source excerpts by application and revision. A future hybrid
+integration needs approved source bindings, isolated Qdrant collections
+and matching BM25 generations. The [retrieval design](shira/README.md#relationship-to-qdrant-hybrid-retrieval)
+describes the remaining work.
+
 ## V1 checkpoint
 
 The [release overview](README.md) and [C5 acceptance record](agent/README.md#c5-live-operational-acceptance)
