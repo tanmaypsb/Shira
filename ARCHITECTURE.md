@@ -3,6 +3,22 @@
 ## Purpose
 AI-powered self-healing incident response in a controlled microservices environment: detect, collect evidence, investigate, identify root cause, recommend/generate remediation, verify the fix. Portfolio-grade AI and systems engineering, not a chatbot.
 
+## V2 Stage 1 · Application scope
+
+The [V2 backend](shira/README.md) resolves each incident against a private
+SQLite registration. The registration binds a project root, service and
+revision to specific adapters. The operator selects endpoints and labels.
+The host validates the configuration and reads typed observations. Scoped
+MCP servers expose one read operation each and reject extra arguments or
+stale revisions. The V2 report supports cited symptoms and uncertainty.
+
+Operator-approved source excerpts live in a separate SQLite FTS5 database
+per application revision. Context citations remain separate from incident
+evidence. Application-specific hybrid retrieval requires a future binding
+to an approved corpus and a matching Qdrant and BM25 generation. The
+[Stage 1 guide](shira/README.md#relationship-to-qdrant-hybrid-retrieval)
+details the integration boundary.
+
 ## V1 and the longer-term plan
 
 The [V1 overview](README.md#architecture) describes the implemented manual
