@@ -168,8 +168,8 @@ Billing eligibility relied on owner attestation. The earlier B5 pilot
 retains its eight operational failures, including six generic validation
 failures. The B6 results leave that historical record intact.
 
-Architecture selection is complete. Operational integration, approved
-retrieval, safety and reliability validation, limited human-approved
-restart and recovery verification, documentation, demonstration and V1
-release remain ahead. Direct Code and Git MCP access stays withheld.
-Proposed pull-request functionality remains subject to scope and safety gates.
+The [V1 operational acceptance](../../agent/README.md#c5-live-operational-acceptance)
+subsequently exercised the selected investigator, approved retrieval and
+human-approved recovery in an isolated lab. These checks are separate
+from the frozen comparison. Direct Code and Git MCP access stays withheld.
+Pull-request generation remains deferred.
