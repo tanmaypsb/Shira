@@ -3,8 +3,16 @@
 ## Purpose
 AI-powered self-healing incident response in a controlled microservices environment: detect, collect evidence, investigate, identify root cause, recommend/generate remediation, verify the fix. Portfolio-grade AI and systems engineering, not a chatbot.
 
-## Current state and intended flow
-The handoff reports an existing Dockerized Gateway, Orders, Payments, Inventory application using FastAPI/PostgreSQL, Prometheus metrics and distributed tracing, and six investigation MCP servers (Git MCP specifically verified read-only; verify exact behavior of others). Actual files/ports/relationships must be inspected. The flow below is a conceptual target, not a claim that the entire pipeline is running:
+## V1 and the longer-term plan
+
+The [V1 overview](README.md#architecture) describes the implemented manual
+investigator and isolated recovery path. V1 uses a single structured call,
+four read-only operational MCP sources and optional approved retrieval.
+The investigator cannot access Code or Git MCP. The only recovery action
+starts a verified stopped Orders container after explicit human approval.
+
+The following longer-term design includes deferred work such as automated
+detection, multi-hypothesis investigation and pull-request generation.
 
 Fault injection with known ground truth
   -> application telemetry (metrics, logs, traces)
@@ -649,7 +657,7 @@ workflow each verify the live receipt against the evidence and report.
 The existing approval, target, freshness, one-use dispatch and independent
 recovery checks apply. The model has no authority to initiate an action.
 
-## Investigation and remediation invariants
+## Long-term investigation and remediation goals
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
 
 ## Evaluation and safety
