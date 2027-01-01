@@ -6,12 +6,13 @@ import json
 import sqlite3
 import sys
 
-from agent.contracts import _unique
+from agent.contracts import LLMError, _unique
 from .backend import Backend
 from .contracts import Application
 from .projects import discover
 from .registry import Registry
 from .retrieval import Approval, index, search
+from .commands import add_commands, operate
 
 
 def configuration(model):
@@ -29,6 +30,7 @@ def main():
     commands.add_parser("discover").add_argument("root")
     commands.add_parser("register").add_argument("--replace")
     commands.add_parser("list")
+    add_commands(commands)
     for name in ("validate", "investigate", "index", "search"):
         command = commands.add_parser(name)
         command.add_argument("application")
@@ -56,11 +58,15 @@ def main():
             elif args.command == "validate":
                 checks = asyncio.run(backend.validate(args.application, args.service))
                 output = {name: check.model_dump(mode="json") for name, check in checks.items()}
-            else:
+            elif args.command == "investigate":
                 report = asyncio.run(backend.investigate(args.application, args.service, args.seconds))
                 output = report.model_dump(mode="json")
+            else:
+                output = asyncio.run(operate(args, backend, configuration))
+                if output is None:
+                    return
         print(json.dumps(output, allow_nan=False))
-    except (ValueError, OSError, sqlite3.Error, TimeoutError, RecursionError):
+    except (ValueError, OSError, sqlite3.Error, TimeoutError, RecursionError, KeyboardInterrupt, LLMError):
         parser.exit(1, "Operation rejected. Check the local configuration, scope and resource availability.\n")
 
 
