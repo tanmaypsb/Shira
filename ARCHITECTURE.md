@@ -3,6 +3,27 @@
 ## Purpose
 AI-powered self-healing incident response in a controlled microservices environment: detect, collect evidence, investigate, identify root cause, recommend/generate remediation, verify the fix. Portfolio-grade AI and systems engineering, not a chatbot.
 
+## V2 Stage 2 · Investigation and evidence
+
+The [Stage 2 runtime](shira/STAGE2.md) separates deterministic monitoring
+from optional inference. The host owns the incident window and authorizes
+each read. A local lock and a durable claim limit investigations to one
+per registry. The pending incident records survive restart. The dispatch
+queue lives in memory, so operators must explicitly resume pending work.
+
+Adaptive investigation is the default candidate when inference is enabled.
+A failed root must identify a failed direct client span, and the trace
+identity and root start time must agree with discovery. Matching events
+on two distinct traces support a proximate dependency diagnosis. The host
+derives that finding independently of model prose. General root-cause
+analysis remains open.
+
+Optional hybrid retrieval binds approved files and vector inventory to an
+application revision, service and generation. The host verifies the pinned
+Qdrant inventory and rebuilds BM25 from the same payloads. Context citations
+cannot establish an operational cause. SQLite FTS5 remains a separate
+operator search path.
+
 ## V2 Stage 1 · Application scope
 
 The [V2 backend](shira/README.md) resolves each incident against a private
@@ -14,7 +35,7 @@ stale revisions. The V2 report supports cited symptoms and uncertainty.
 
 Operator-approved source excerpts live in a separate SQLite FTS5 database
 per application revision. Context citations remain separate from incident
-evidence. Application-specific hybrid retrieval requires a future binding
+evidence. Application-specific hybrid retrieval requires a binding
 to an approved corpus and a matching Qdrant and BM25 generation. The
 [Stage 1 guide](shira/README.md#relationship-to-qdrant-hybrid-retrieval)
 details the integration boundary.
