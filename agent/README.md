@@ -913,9 +913,9 @@ healthy workload, incomplete evidence or unsupported claim cannot qualify.
 
 The networkless worker receives just four opaque references and fixed
 typed observations. The C4 prompt and answer are separate from B6.
-One mock or exact replay call uses the B6 limits of 30 seconds, 12,000
+The C4 mock or exact replay call uses the B6 limits of 30 seconds, 12,000
 estimated input tokens, 4,096 completion tokens, one attempt and zero
-retries. There are no tools, reconsideration or live model requests.
+retries. The C4 path has no tools, reconsideration or live model requests.
 The host checks citation roles, semantic support, usage and the exact
 request. Inconclusive answers cannot authorize recovery. Mock and replay
 are eligible solely under an explicitly owner-authorized C4 lab session.
@@ -1161,7 +1161,8 @@ env -u GROQ_API_KEY agent/.venv/bin/python -B -m agent.recovery.owner "$C4_SESSI
 controlled stop, run `c4 stop` once. It requires the fresh baseline
 and issues exactly one `POST /containers/<orders-id>/stop?t=5`.
 Then run `c4 capture` once. The investigator receives no controller
-intervention record. It makes one mock attempt with no provider sends.
+intervention record. The C4 capture command makes one mock attempt with
+no provider sends. For C5, use the separate live path below.
 
 The owner process independently validates the canonical investigation
 against the captured evidence and retains its digest exclusively. Once
@@ -1216,3 +1217,81 @@ approximately 2–4 GiB of memory. These are estimates for the observed
 limit. Preparation is bounded to 120 seconds, baseline to 30 seconds,
 stop to 20 seconds and cleanup to 75 seconds. The session lease is at
 most one hour. Measure actual latency and resource use separately.
+
+## C5 live operational acceptance
+
+The isolated acceptance on 2027-01-01 used the selected single-call
+investigator with `openai/gpt-oss-120b`, medium reasoning, temperature
+0.7, strict JSON, a 30-second deadline and a 4,096-token completion
+allowance. The owner attested to free-tier eligibility, remaining quota
+and exclusive use. Billing and real-time quota depend on that attestation.
+The runner requires 65 seconds between each receipt and the next dispatch.
+It permits one attempt per case, with zero retries or replacement calls.
+
+| Check | Sends | Estimated input | Reserved | Prompt | Completion | Reasoning | Total | Provider ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Healthy | 1 | 2,909 | 7,288 | 755 | 363 | 286 | 1,118 | 752.85 |
+| Healthy with context | 1 | 3,214 | 7,593 | 822 | 470 | 395 | 1,292 | 993.58 |
+| Stopped Orders | 1 | 1,978 | 6,352 | 564 | 854 | 756 | 1,418 | 1,498.55 |
+| C1 incomplete chain | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |
+| Total | 3 | 8,101 | 21,233 | 2,141 | 1,687 | 1,437 | 3,828 | — |
+
+Reasoning is included in completion. Charges matched reported totals.
+The authorized ceiling was 21,237 tokens, allowing for a longer direct
+readiness label on the outage request. The provider times cover the
+adapter call. The context retrieval took 44.794 seconds separately.
+There were no provider or validation failures.
+
+The two healthy checks used fresh HTTP 200 observations from the isolated
+collector. It verified the Gateway and Orders chain, access correlation,
+checkout and read. Both diagnoses cited the supported reference. The
+context check used the independently pinned C2 generation and accepted
+only the reviewed `reads_database` summary. The existing retrieval path
+checks the exact vector inventory before and after search. The lab used
+a disposable copy of the stopped Qdrant storage. The original corpus
+and index stayed in place.
+
+The first lab expired after the two healthy calls. Cleanup preserved
+both receipts. A fresh, separately approved continuation bound the
+original plan, receipt chain and closed journal to a new lab. The
+exclusive continuation claim consumed the one unused outage slot.
+The new lab passed its healthy baseline before the owner signaled
+readiness for the stop.
+
+The 15.390-second outage capture verified Gateway HTTP 502, the
+matching access record, failed Orders client span, removed endpoint,
+stopped container and healthy dependencies. C1 rejected the incomplete
+HTTP chain before inference because the Orders server span was missing.
+This is a host-side prevention check. The live outage investigator
+accepted `orders_process_unavailable` with the correct symptom and
+three supporting citations. The underlying reason for the stop remained
+unknown.
+
+The owner pinned the report, typed the exact proposal approval and
+independently retained the approval digest. The executor recorded one
+claim and one wire record before the single acknowledged start.
+Independent verification took 9.272 seconds within the 30-second
+deadline. The same container and network, direct readiness, fresh
+correlated HTTP 200, checkout, read, healthy dependencies and both
+synthetic records passed. The 74.756-second report interval includes
+human review. Recomputing the report before and after cleanup produced
+the same digest. The private journals retain the original evidence.
+
+**Owner boundaries.** Use a fresh authorized lab and the C4 plan and
+lab pins. The `agent.operational_live` module requires explicit
+`--authorize` in an owner terminal. The owner checks the printed
+plan and types the exact authorization phrase. For a three-case plan,
+`--live healthy` runs the two healthy checks. The separate
+`--continue-from` authorization requires a closed, expired source
+with both accepted healthy receipts and an unused outage slot.
+For the outage, start the C4 owner helper in a separate terminal and
+run `--live outage` in the authorized provider terminal. Wait for
+both readiness signals and the healthy baseline. The stop requires
+separate owner authorization. The live runner collects the outage
+once. Only an eligible live report can proceed to proposal and the
+existing approval and recovery steps. Stop on any failed check,
+missing context, uncertainty or expiry. Preserve the records.
+
+This acceptance covers two healthy investigations and one isolated
+outage. It provides no estimate of general diagnosis accuracy,
+production recovery reliability or live model abstention.
