@@ -1202,6 +1202,226 @@ The [C3 safety notes](agent/README.md#c3-operational-safety-and-c4-handoff)
 record the findings, limits and proposed C4 scope. No remediation was
 executed.
 
+## C4 isolated recovery implementation — 2026-12-31
+
+The [C4 workflow](agent/README.md#c4-isolated-orders-recovery) adds
+one isolated lab action for an unexpectedly stopped Orders container.
+The existing C3 policy still denies operational remediation. The C4
+investigator uses a separate HTTP 502 contract. The process stop reason
+remains unknown. The owner must approve a specific proposal and retain
+its approval digest before the executor can consume a one-use claim.
+
+The 74 focused tests exercised the real networkless worker, mock and
+exact replay inference, a fake executor and a mocked Engine transport.
+The successful synthetic investigation made one fake dispatch and
+verified a fresh HTTP 200, checkout, read and unchanged empty fixture.
+Lost acknowledgement and interrupted persistence blocked redispatch.
+The first full run exposed a negative test that used a timestamp from
+pytest collection. The fixture now creates a future timestamp at test
+execution. Production deadlines remain unchanged. The complete offline
+agent, capture, baseline and causal rerun passed 998 tests in 301.85
+seconds with credentials removed and external networking blocked.
+
+The B5 and B6 verifiers, historical capture checks, C2 manifest and
+corpus checks, owner pins and recovery backup checksums passed. The
+vector digest was checked against the stored manifest offline. No
+provider, benchmark, Docker action or fault activation ran.
+### C4 isolated controller and acceptance preparation
+
+The C4 controller now provisions a separately owned rootless lab with
+an internal network, a fixed read-only probe, a disposable PostgreSQL
+database and the operational Orders image. It checks the Gateway access
+record directly from the owned container. Two deterministic synthetic
+orders replace the empty fixture for lab acceptance. The lifecycle
+journal binds preparation, the healthy baseline, one controlled stop
+and scoped cleanup. A separate approval still gates recovery.
+
+The focused recovery suites passed 90 tests. The complete offline suite
+passed 1,014 tests in 314.85 seconds. The six cached image identities,
+all agent and RAG dependency pins, historical evaluations, owner pins,
+approved corpus and backup checksums matched. No lab was created.
+Actual telemetry, outage, recovery and cleanup await the separate owner
+authorization in the [C4 runbook](agent/README.md#proposed-real-acceptance-procedure).
+
+### C4 isolated readiness check — 2026-12-31
+
+The owner authorized one isolated session and independently retained
+the plan and fixture pins. The separate rootless engine loaded the six
+verified cached images. The controller created seven containers and
+one private network, then seeded the disposable database. Preparation
+took 17.606 seconds. The follow-up readiness check found that the
+pinned Tempo 2.9.0 image had exited with code 2. Its command rejected
+`-usage-reporting.enabled`. The lab had six active network members
+instead of seven. No baseline request, controlled stop, model attempt
+or recovery dispatch occurred. The two-record HTTP invariant remains
+unverified.
+
+The controller removed the seven owned containers and the network in
+2.211 seconds. The private engine had no remaining containers, volumes
+or lab network. Its transient service stopped. The production inventory
+matched the original snapshot. The 52 lifecycle records, owner pins and
+Tempo diagnostic remain private.
+
+The controller now uses `-reporting.enabled=false`, the option listed
+by the pinned binary. It checks process state after startup and requires
+direct telemetry and Orders readiness before seeding or marking the lab
+ready. All 92 focused tests and 1,016 affected offline tests passed.
+The full run took 293.28 seconds with credentials removed and external
+networking blocked. The corrected configuration needs a new authorized session.
+The previous session is closed and publication remains blocked.
+
+### C4 corrected readiness and expired session — 2026-12-31
+
+The cached image and startup review confirmed the corrected Tempo flag.
+The controller now polls only a running Tempo instance returning HTTP
+503 during preparation, within the existing preparation budget. The
+93 focused tests and all 1,017 affected offline tests passed.
+
+The new private lab verified all seven network members, Tempo and
+Orders readiness, and healthy peer services. Preparation took 31.997
+seconds. The two synthetic orders were inserted after readiness in
+0.113 seconds. The session expired before the independent lab pin and
+healthy workload. The incident window never opened. No controlled fault,
+investigation or recovery dispatch occurred.
+
+The private daemon had stopped. After verifying the seven stored
+identities and disabled restart policies, the controller reopened the
+daemon for cleanup only. It confirmed zero running containers, removed
+the seven owned containers and network, and verified an empty inventory
+in 0.949 seconds. The daemon stopped and the 52 lifecycle entries were
+retained. The production services remained stopped with their original
+IDs. The wider Docker inventory digest changed, and the default bridge
+had a new creation timestamp during WSL restoration. The production
+inventory was stable across the cleanup itself.
+
+The two-record HTTP read-back, correlated baseline and recovery remain
+unverified. The expired session is closed. Publication requires a fresh
+owner-authorized session and actual recovery acceptance.
+
+### C4 healthy baseline and stopped-state evidence — 2026-12-31
+
+A fresh owner-authorized lab passed all seven readiness checks. The
+owner independently retained the plan, fixture and lab pins. Preparation
+took 35.874 seconds, including a 0.136-second fixture insert. The single
+healthy Gateway request returned HTTP 200 with a correlated Orders trace,
+successful checkout and read, and the exact two-record digest. The
+baseline took 8.136 seconds, including telemetry ingestion. The Gateway
+server span lasted 183.064 milliseconds.
+
+After the owner ready signal, one controlled stop reached the exact Orders
+container. The process exited 0.532 seconds after the stop intent. The
+direct readiness probe failed with `EAI_AGAIN` during name resolution.
+The controller requires connection refusal or a definitive missing name.
+The temporary resolver error left the lifecycle at `stopping`. A separate
+diagnostic confirmed the exited container and healthy peers, but the
+probe again returned the same temporary DNS error. No outage workload,
+investigation, proposal, approval or recovery dispatch followed.
+
+Scoped cleanup removed the seven containers and network in 2.497 seconds.
+The private daemon stopped with zero lab resources. The production
+inventory matched the snapshot taken at this session's start. The
+54 lifecycle records and diagnostic remain private. The implementation
+and test files matched the 1,017-test preflight. Publication remains
+blocked pending independently verified stopped-state readiness evidence
+and actual recovery acceptance.
+
+### C4 network diagnostic and endpoint contract — 2026-12-31
+
+A separately authorized diagnostic used only Gateway, Orders with
+disposable SQLite, and Tempo on an internal rootless bridge. The healthy
+Docker resolver returned one address. The hostname and direct IP both
+served HTTP 200. One controlled stop removed the Orders endpoint and
+cleared its IP. Docker's embedded resolver returned SERVFAIL and
+Python reported `EAI_AGAIN`. The direct connect timed out after four
+seconds. One Gateway request returned HTTP 502. The existing C4 rules
+verified its access record, failed client span, intended destination and
+`httpx.ConnectError`. The experiment ended with an empty lab inventory,
+an inactive daemon and 36 retained private records. No recovery ran.
+
+The v2 plan and outage evidence bind the healthy endpoint to the exact
+container and network. The host rechecks the binding before stopping,
+then requires removal, no IP reuse and a failed direct connection.
+The temporary DNS error cannot qualify. The recovery path verifies a
+newly assigned endpoint against the same container and network and
+checks that it remains stable through the recovery workload. The 111
+focused tests passed. The earlier journals remain readable under their
+original bindings.
+
+### C4 direct endpoint revalidation — 2027-01-01
+
+The v2 lab passed the healthy two-order baseline, then recorded one
+controlled stop and a direct connection timeout at the removed endpoint.
+Gateway returned HTTP 502. The final readiness inspection failed, and a
+separate read-only probe reported host unreachable (errno 113). The
+controller rejected the capture before inference. Cleanup removed the
+seven lab containers and bridge. The production inventory matched its
+initial snapshot. The closed journal retains 55 records.
+
+The v3 probe distinguishes host unreachable during connect from DNS
+errors, network unreachable and response timeouts. Repeated inspections
+can alternate between the two observed connect failures only while
+the retained endpoint, target, network and stop timestamp agree.
+All 115 focused tests passed after correcting two synthetic fixtures.
+Actual recovery still requires a new owner-authorized session.
+
+### C4 v3 isolated outage and approval expiry — 2027-01-01
+
+The full offline agent, capture, baseline and causal suite passed
+1,039 tests, including the 115 focused recovery tests. Both environments
+passed dependency checks. The isolated lab passed readiness and its
+single healthy HTTP 200 baseline with checkout, read and the exact
+two-record fixture. One controlled stop removed the verified endpoint.
+Direct probes recorded a connect timeout and host unreachable. The
+19.651-second capture verified Gateway HTTP 502, the matching access
+record, failed Orders client span, stopped target and healthy peers.
+One isolated mock attempt accepted `orders_process_unavailable` with
+unknown stop reason and zero provider sends.
+
+The owner pinned the investigation and locally approved the proposal.
+The independent approval pin was absent at the two-minute expiry.
+The journal contains no claim or wire record. No recovery was dispatched
+or verified. Scoped cleanup removed all seven containers and the bridge,
+stopped the private engine and preserved 55 lifecycle records. Production
+inventory matched its initial snapshot. Publication remains blocked.
+
+### C4 owner approval and isolated recovery — 2027-01-01
+
+The owner terminal now checks and exclusively retains the investigation
+and approval digests without manual substitution. It validates the
+proposal against the original evidence, requires the exact typed
+approval phrase and checks expiry before and after pinning. A disposable
+terminal rehearsal measured 0.153 seconds of processing, including
+proposal generation, plus 0.301 seconds of simulated response time.
+The rehearsal made zero dispatches. All 131 focused tests and all 1,055
+affected offline tests passed with credentials removed and external
+networking blocked. Both environments passed dependency checks.
+
+The new authorized lab passed readiness and a single HTTP 200 baseline
+with checkout, read and both pinned synthetic records. One controlled
+stop removed the verified Orders endpoint. A 16.696-second capture
+confirmed the Gateway HTTP 502, matching access record, failed Orders
+client span, stopped target and healthy dependencies. One networkless
+mock attempt accepted `orders_process_unavailable` with unknown stop
+reason and zero external sends.
+
+The owner approved the exact proposal locally and the owner process
+retained the independent approval pin. The host rechecked the bindings
+and persisted one claim and one wire record. The single Engine start
+was acknowledged. Independent checks verified the same running target,
+direct readiness, fresh correlated HTTP 200, checkout, read, healthy
+dependencies and the original two-record digest. Verification took
+14.593 seconds. The `c4-recovery-v1` report recomputed against the
+private records before and after cleanup. The report spans 97.406
+seconds from proposal through recovery, including owner review.
+
+Scoped cleanup removed the seven containers and bridge and stopped
+the private engine. The production inventory matched its initial
+snapshot. The 55 lifecycle records and private execution records were
+preserved. B5 and B6 report checks, historical pins, the approved
+corpus, C2 retained generation bindings and backup checksums passed.
+This single isolated recovery used mock inference. It establishes
+neither live model accuracy nor production remediation readiness.
+
 ## First-session read-only reconciliation
 1. Read all four context files.
 2. Inspect git status, relevant history and repository layout (avoid secrets and generated data).
