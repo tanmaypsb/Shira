@@ -1,3 +1,13 @@
+# A scoped launch bypasses all V1 fixture settings.
+if __name__ == "__main__":
+    import sys
+
+    if len(sys.argv) > 1:
+        from shira.mcp import main
+
+        main("git")
+        raise SystemExit
+
 import asyncio
 import logging
 import os
