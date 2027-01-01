@@ -145,9 +145,12 @@ class Workflow:
 
     def _load(self):
         """Rebuild the entire state from the immutable records and independent pins."""
+        from agent.operational_live import verify_outage
+
         l = self.ledger
         case = l.read("case.json", Case)
         require(case.proposal.lab == l.lab and case.evidence == l.read("capture.json", Outage))
+        verify_outage(l, case.evidence, case.investigation)
         l.pin("report", digest(case.investigation))
         files = {path.name for path in l.path.iterdir()}
         expected = {"lab.json", "capture.json", "case.json"}
@@ -212,12 +215,15 @@ class Workflow:
         entries.append(event)
 
     def propose(self, evidence, investigation):
+        from agent.operational_live import verify_outage
+
         l = self.ledger
         with l.lock():
             require({path.name for path in l.path.iterdir()} == {"lab.json", "capture.json"})
             require(l.read("capture.json", Outage) == evidence)
             require(not l.claim.exists() and not l.claim.is_symlink())
             l.pin("report", digest(investigation))
+            verify_outage(l, evidence, investigation)
             case = propose(l.lab, evidence, investigation, digest(investigation), _now())
             l.write("case.json", case)
             self._append(case, None, [], "proposed", at=case.proposal.created)
