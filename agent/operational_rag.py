@@ -1,4 +1,4 @@
-"""Opt-in C2 manual investigation with one read-only retrieval and offline inference."""
+"""Opt-in C2 manual investigation and the guarded C5 context path."""
 
 import argparse
 import asyncio
@@ -19,6 +19,7 @@ from agent.budget import estimate
 from agent.causal import investigator as single
 from agent.contracts import Error, LLMError, Reply, _unique
 from agent.llm import LLM
+from agent.groq import GroqProvider
 from agent.offline import MockProvider, ReplayProvider, fingerprint
 from agent.operational_context import Context, Hit, Lookup, MAX_OVERHEAD, Pin, Projection, RetrievalResult, isolated
 
@@ -157,15 +158,20 @@ async def _execute(view, projection, request, provider):
                    Error.TOKEN_LIMIT: "model"}.get(error, "provider")
         if error == Error.MALFORMED and diagnostic:
             failure = "model"
-        if error == Error.STRUCTURED_OUTPUT:
+        if error == Error.STRUCTURED_OUTPUT and not isinstance(provider, GroqProvider):
             error = Error.MALFORMED
+        elif error == Error.STRUCTURED_OUTPUT:
+            failure = "model"
     except (TimeoutError, subprocess.TimeoutExpired):
         failure = "timeout"
     except (ValueError, OSError, subprocess.SubprocessError):
         failure = "isolation"
     totals = session.budget.totals
-    response = "model" if totals.attempts and synthetic_reply else "none"
-    usage = session.last_usage if response == "model" else None
+    exchange = provider._exchange if isinstance(provider, GroqProvider) else None
+    status = exchange.http_status if exchange else None
+    response = "model" if totals.attempts and (synthetic_reply or exchange and exchange.reply is not None) else (
+        "provider" if status is not None else "none")
+    usage = session.last_usage if response != "none" else None
     anomaly = single._usage_anomaly(usage)
     if anomaly:
         answer = rejection = audit = usage = None
@@ -175,8 +181,9 @@ async def _execute(view, projection, request, provider):
         failure, error = "provider", Error.MALFORMED
     return single.Outcome(request_sha256=fingerprint(request), diagnosis=answer, failure=failure,
                           rejection=rejection, audit=audit, provider_error=error, diagnostic=diagnostic,
-                          attempts=totals.attempts, wire_sends=0, wire_bytes=0, response=response,
-                          http_status=None, estimated_input=estimate(request), charged=totals.charged,
+                          attempts=totals.attempts, wire_sends=provider.wire_sends if exchange else 0,
+                          wire_bytes=provider.wire_bytes if exchange else 0, response=response,
+                          http_status=status, estimated_input=estimate(request), charged=totals.charged,
                           usage=usage, usage_anomaly=anomaly, provider_ms=provider_ms,
                           elapsed_ms=(monotonic() - started) * 1000, worker_verified=verified)
 
@@ -216,6 +223,8 @@ class _Enrichment:
         finally:
             self.elapsed = (monotonic() - started) * 1000
         if self.status in _FALLBACK:
+            if isinstance(provider, GroqProvider):
+                raise BoundaryError("C5 requires verified context")
             return await single.investigate(view, provider)
         if self.status == "budget":
             raise LLMError(Error.BUDGET)
