@@ -629,6 +629,26 @@ at connect. Neither observation alone qualifies. A temporary resolver
 error cannot qualify.
 The fixture check covers both synthetic records and every returned field.
 
+### C5 live operational acceptance
+
+The [C5 runner](agent/README.md#c5-live-operational-acceptance) uses
+the selected single-call investigator and the existing Groq adapter.
+The isolated collector validates the HTTP chain, access record and
+operation spans before projecting a healthy reference. The context case
+also requires the verified C2 generation and the approved summary.
+The outage case uses the v3 stopped-process evidence and a separately
+versioned live investigation. The same 502 trace lacks an Orders server
+span, so C1 stops before inference.
+
+The host checks the serialized request budget and digest, enforces
+receipt-to-dispatch spacing and persists one claim per case. A separate
+outage-only authorization can bind an expired, cleaned source with two
+accepted healthy receipts and no stop or outage claim. A durable exclusive
+slot prevents a second continuation. The owner terminal and recovery
+workflow each verify the live receipt against the evidence and report.
+The existing approval, target, freshness, one-use dispatch and independent
+recovery checks apply. The model has no authority to initiate an action.
+
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
 
