@@ -6,6 +6,16 @@ Designed for Shira's local Docker Compose environment.
 """
 
 from __future__ import annotations
+# A scoped launch bypasses all V1 fixture settings.
+if __name__ == "__main__":
+    import sys
+
+    if len(sys.argv) > 1:
+        from shira.mcp import main
+
+        main("metrics")
+        raise SystemExit
+
 
 import asyncio
 import logging
