@@ -62,8 +62,8 @@ and leaves the cause unknown.
 | `local_logs` | `file` relative to service directory | Count in the last 200 lines of a bounded tail with ISO timestamps |
 | `process` | `pid` and Linux `start_ticks` from field 22 of proc stat | Same-user process in service directory |
 | `docker` | Full 64-character `container` ID | State from local Engine inspection |
-| `code` | None | Source file count |
-| `git` | None | Local repository HEAD |
+| `code` | Optional reviewed `ranges` | Source file count and approved lines |
+| `git` | Optional reviewed `diff` | Local repository HEAD and approved commit diff |
 
 HTTP integrations accept only `http` or `https` with `127.0.0.1` or `[::1]`
 and an explicit port. The endpoint must be reachable from the backend's
@@ -98,7 +98,7 @@ Choose `health`, `metrics`, `logs`, `traces`, `code` or `git` according to the
 registered sources. The corresponding existing server script also accepts
 `--application` and `--service` with the checkout on `PYTHONPATH`. The V1
 fixture launches use their original no-argument entrypoints. V2 MCP tools
-expose typed observations without raw logs, source text, shell commands
+expose typed observations and explicitly approved excerpts without raw logs, shell commands
 or configurable query strings. The backend is a trusted host process.
 
 ## Approved retrieval storage
@@ -116,7 +116,7 @@ shira search "$APP" api 'request handler'
 
 Each application revision has its own private SQLite FTS5 database. Search
 returns up to five excerpts with `ctx_` citations for the local operator.
-Context stays outside incident evidence and model requests. V1 hybrid
+FTS5 context stays outside incident evidence and model requests. V1 hybrid
 retrieval and recovery remain specific to the published fixture workflow.
 
 ### Relationship to Qdrant hybrid retrieval
@@ -125,20 +125,14 @@ Stage 1 FTS5 supports local lexical search over explicitly approved files.
 It has its own ranking, chunk boundaries and citations. It does not write to
 Qdrant or supply candidates to the existing hybrid retriever.
 
-For application-specific hybrid retrieval, the registry can identify the
-application, revision and service whose reviewed corpus is eligible. A future
-integration needs a separate approval binding from that scope to an immutable
-source revision, a generation manifest and a dedicated Qdrant collection.
-It must verify those bindings before lookup and reject stale revisions.
-The existing [generation store](../rag/generations.py) supplies the matching
-dense and BM25 indexes. The [hybrid retriever](../rag/hybrid.py) checks that
-both belong to the same generation and fuses their rankings with reciprocal
-rank fusion. The host must retain the existing vector checks before and after
-search and review any context before disclosure. The V1 operational selector
-is specific to its approved corpus. A SQLite excerpt or citation alone cannot
-authorize disclosure or establish an incident cause.
+Stage 2 uses a separate application generation and a dedicated Qdrant
+collection. The host checks the manifest, approved file hashes and exact
+vector inventory. It rebuilds BM25 from the same verified payloads and
+uses the existing [rank fusion](../rag/hybrid.py). An operator must approve
+the selected files for model disclosure before enabling context. See the
+[Stage 2 guide](STAGE2.md) for monitoring, provider and indexing commands.
 
-## Verification scope
+## Stage 1 verification scope
 
 Run the offline checks from the repository root using the existing MCP
 environment with pytest installed:
