@@ -8,7 +8,8 @@
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB)](agent/requirements.txt)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-<!-- Approved logo slot: add a centered 280 px image from assets/shira-logo.png after the owner supplies the file. -->
+<img width="1254" height="1254" alt="shira-logo" src="https://github.com/user-attachments/assets/2670899a-f2c9-4b19-a981-60343f395831" />
+
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Results](#measured-results) · [Safety](#security-model) · [Limitations](#limitations-and-roadmap)
 
