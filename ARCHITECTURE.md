@@ -602,8 +602,32 @@ validation. A separate [eligibility contract](agent/README.md#remediation-eligib
 requires a trusted report digest, original evidence, an exact action and
 target, and a fresh expiry. The restart allowlist is empty. Neither a
 database connection failure nor a serialization exception justifies
-restarting Orders. C4 would need a separately reviewed failure mechanism,
-target attestation, human approval and verified recovery.
+restarting Orders.
+
+### C4 isolated recovery
+
+The separate [C4 workflow](agent/README.md#c4-isolated-orders-recovery)
+requires a correlated Gateway 502, failed Orders connection, direct
+readiness failure at the previously verified endpoint, a stopped
+container in an owner-pinned lab and healthy
+dependencies. The investigator sees opaque references and typed facts.
+The host binds the original evidence, report and exact target to one
+proposal. A human approves the digest before a durable one-use claim.
+The only action starts that stopped Orders container. Independent
+post-action checks establish recovery. Uncertain delivery requires
+read-only reconciliation. C3 stays denial-only. The separate owner
+terminal verifies and exclusively pins the canonical investigation
+and approval records. It requires the exact typed approval and has no
+dispatch step. One isolated Docker acceptance verified recovery after
+mock diagnosis and a single owner-approved start. The controller
+uses a rootless engine with an internal bridge, an isolated read-only
+probe and a disposable database. Its lifecycle journal binds the healthy
+baseline, single controlled stop and scoped cleanup to exact resource IDs.
+The v3 contract requires endpoint removal and excludes reused addresses.
+The same verified stop can yield a connection timeout or host unreachable
+at connect. Neither observation alone qualifies. A temporary resolver
+error cannot qualify.
+The fixture check covers both synthetic records and every returned field.
 
 ## Investigation and remediation invariants
 Collect live evidence, propose and test three competing hypotheses, cite actual log and code locations and acknowledge insufficient evidence. Never fabricate an incident or force a diagnosis. Keep agent state/retries bounded and recorded. Generated fixes must be tested in isolated resource-limited environments, challenged by critic, audited and human-approved before merge; avoid unapproved live changes.
