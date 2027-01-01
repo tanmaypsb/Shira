@@ -1422,6 +1422,37 @@ corpus, C2 retained generation bindings and backup checksums passed.
 This single isolated recovery used mock inference. It establishes
 neither live model accuracy nor production remediation readiness.
 
+### C5 live operational acceptance — 2027-01-01
+
+The [C5 acceptance record](agent/README.md#c5-live-operational-acceptance)
+documents three accepted live diagnoses and one host-side prevention
+check. The owner confirmed the free plan and quota before dispatch.
+Two healthy checks passed in the first lab. Its lease expired before
+the stop. After WSL restarted, the original private daemon was used for
+cleanup only. All eight owned containers, including the temporary
+Qdrant copy, and the private bridge were removed. The production
+inventory fingerprint differed across the interruption. Its cause
+remains unresolved. Production services were stopped at both checks.
+
+The owner separately authorized a new lab and the unused outage slot.
+The one-use continuation verified the original plan, healthy receipts
+and clean journal. One controlled stop produced a correlated Gateway
+502, failed Orders connection and confirmed stopped target. C1 rejected
+the incomplete HTTP chain before inference. The outage investigator
+accepted the supported diagnosis with unknown stop reason. The owner
+approved the exact proposal and independently pinned the approval.
+One acknowledged start restored the same container. The fresh HTTP 200,
+checkout, read, readiness, healthy peers and two-record digest passed.
+Verification took 9.272 seconds. The recovery report recomputed before
+and after cleanup. The second lab's production inventory matched its
+starting snapshot.
+
+Three sends consumed 3,828 tokens against 21,233 reserved, with zero
+retries. The full offline suite passed 1,070 tests. All 23 dependency
+pins and both pip checks passed. B5 and B6 results, the published C4
+report, historical journals, owner pins, C2 retained bindings, approved
+payloads and backup checksums verified. This is a bounded lab acceptance.
+
 ## First-session read-only reconciliation
 1. Read all four context files.
 2. Inspect git status, relevant history and repository layout (avoid secrets and generated data).
