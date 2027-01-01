@@ -44,14 +44,14 @@ def _isolated(projection, request, deadline):
 
 
 class Investigation(Record):
-    version: Literal["c4-investigation-v1"] = "c4-investigation-v1"
+    version: Literal["c4-investigation-v1", "c5-investigation-v1"] = "c4-investigation-v1"
     incident: IncidentId
     evidence_sha256: Digest
     request_sha256: Digest
     projection: Projection
-    provider: Literal["mock", "replay"]
+    provider: Literal["mock", "replay", "groq"]
     attempts: Literal[1]
-    wire_sends: Literal[0]
+    wire_sends: Literal[0, 1]
     isolation: Literal["verified"]
     usage: Usage
     charged: int = Field(gt=0, le=16096)
@@ -59,6 +59,11 @@ class Investigation(Record):
 
     @model_validator(mode="after")
     def check(self):
+        live = self.version == "c5-investigation-v1"
+        require((self.provider == "groq") == live and self.wire_sends == int(live))
+        if live:
+            require(self.usage.prompt and self.usage.completion and self.usage.total
+                    and self.usage.completion <= SETTINGS.max_completion_tokens)
         require(self.projection.accepts(self.answer))
         request = self.projection.request()
         require(fingerprint(request) == self.request_sha256)
@@ -70,11 +75,17 @@ class Investigation(Record):
     def bind(self, evidence):
         require(self.incident == evidence.incident and self.evidence_sha256 == digest(evidence)
                 and self.projection == project(evidence))
+        if self.provider == "groq":
+            require(evidence.version == "c4-outage-v3")
 
 
 async def investigate(evidence, provider):
     """Return validated reports only. A failed call cannot supply a proposal input."""
     require(type(provider) in (MockProvider, ReplayProvider))
+    return await _investigate(evidence, provider)
+
+
+async def _investigate(evidence, provider):
     evidence = Outage.parse(evidence)
     projection = project(evidence)
     request = projection.request()
@@ -88,9 +99,12 @@ async def investigate(evidence, provider):
         async with asyncio.timeout(remaining):
             response = await session.complete(request)
         require(monotonic() < deadline)
-        return Investigation(incident=evidence.incident, evidence_sha256=digest(evidence),
+        live = provider.name == "groq"
+        return Investigation(version="c5-investigation-v1" if live else "c4-investigation-v1",
+                             incident=evidence.incident, evidence_sha256=digest(evidence),
                              request_sha256=fingerprint(request), projection=projection, provider=provider.name,
-                             attempts=response.attempts, wire_sends=0, isolation="verified",
+                             attempts=response.attempts, wire_sends=provider.wire_sends if live else 0,
+                             isolation="verified",
                              usage=response.usage, charged=session.budget.totals.charged, answer=response.content)
     except (LLMError, ValueError, OSError, subprocess.SubprocessError, TimeoutError, RecursionError):
         raise BoundaryError("C4 investigation rejected") from None
