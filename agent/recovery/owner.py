@@ -80,7 +80,10 @@ def run(ledger, open_flow):
         evidence = ledger.read("capture.json", Outage)
         report = _record(report_path, Investigation)
         report.bind(evidence)
-        require(evidence.lab == ledger.lab and report.provider == "mock")
+        require(evidence.lab == ledger.lab and report.provider in ("mock", "groq"))
+        from agent.operational_live import verify_outage
+
+        verify_outage(ledger, evidence, report)
         expiry = min(evidence.end + MAX_AGE, ledger.lab.expires)
         current = now()
         require(evidence.end <= current < expiry)
